@@ -67,6 +67,8 @@ interface Order {
     shipping_amount?: number;
     /** Card payment fee; part of total_amount. */
     convenience_fee?: number | string;
+    /** Present while an IMPS order is unpaid: where and how much to send. */
+    bank_transfer?: { holder: string; bank: string; account: string; ifsc: string; amount: number; reference: string } | null;
     status: string;
     created_at: string;
     items: OrderItem[];
@@ -293,6 +295,23 @@ export default function Orders() {
                                             </div>
                                         </div>
                                     </div>
+
+                                    {order.bank_transfer && (
+                                        <div className="mb-6 rounded-xl border border-yellow-500/40 bg-yellow-500/10 p-4 text-sm space-y-2">
+                                            <p className="font-semibold">Pay {formatINR(order.bank_transfer.amount)} by IMPS to reserve this order</p>
+                                            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                                                <dt className="text-muted-foreground">Account name</dt><dd className="font-medium">{order.bank_transfer.holder}</dd>
+                                                <dt className="text-muted-foreground">Bank</dt><dd>{order.bank_transfer.bank}</dd>
+                                                <dt className="text-muted-foreground">Account number</dt><dd className="font-mono font-medium">{order.bank_transfer.account}</dd>
+                                                <dt className="text-muted-foreground">IFSC</dt><dd className="font-mono font-medium">{order.bank_transfer.ifsc}</dd>
+                                                <dt className="text-muted-foreground">Remarks</dt><dd className="font-mono font-medium">{order.bank_transfer.reference}</dd>
+                                            </dl>
+                                            <p className="text-xs text-muted-foreground">
+                                                Send exactly this amount and put the remarks above so we can match it. We start on your order once we see the money.
+                                                Unpaid orders may be released after 72 hours.
+                                            </p>
+                                        </div>
+                                    )}
 
                                     {/* EXPAND TOGGLE BAR */}
                                     <div className="flex justify-between items-center pt-4 border-t border-border/50">

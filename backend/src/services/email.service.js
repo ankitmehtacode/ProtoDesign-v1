@@ -174,6 +174,28 @@ export const emailService = {
         return transporter.sendMail(mailOptions);
     },
 
+    /** How to pay an order by IMPS; sent when it is placed, so the details are not lost with the page. */
+    async sendBankTransferInstructions(email, d) {
+        return transporter.sendMail({
+            from: `"ProtoDesign Orders" <${process.env.EMAIL_USER}>`,
+            to: email,
+            subject: `Pay for order #${d.reference} by IMPS`,
+            html: `
+                <div style="font-family: Arial, sans-serif;">
+                    <h2>Your order is reserved</h2>
+                    <p>Send exactly <strong>₹${d.amount.toLocaleString('en-IN')}</strong> by IMPS to:</p>
+                    <ul>
+                        <li>Account name: <strong>${d.holder}</strong></li>
+                        <li>Bank: ${d.bank}</li>
+                        <li>Account number: <strong>${d.account}</strong></li>
+                        <li>IFSC: <strong>${d.ifsc}</strong></li>
+                    </ul>
+                    <p>Put <strong>${d.reference}</strong> in the remarks so we can match your payment. We start on your order once we see the money. If it is not paid within 72 hours the order may be released.</p>
+                </div>
+            `
+        });
+    },
+
     async sendOrderStatusEmail(email, fullName, orderId, status) {
         const subjectMap = {
             'shipped': '📦 Your Order has Shipped!',

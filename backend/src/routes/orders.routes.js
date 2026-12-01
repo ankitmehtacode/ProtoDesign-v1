@@ -6,9 +6,11 @@ import { emailService } from '../services/email.service.js';
 import { phonePeService } from '../services/phonepe.service.js';
 import { notifyOrder } from '../services/whatsapp.service.js';
 import { alertNewOrder, notifyAdmin } from '../services/telegram.service.js';
+import { bankTransferInstructions } from '../services/bank-transfer.js';
 import {
     PENDING_STATUSES,
     CANCELLABLE_STATUSES,
+    CONFIRMED_STATUSES,
     cancelOrder,
     createOrder,
     isUuid,
@@ -79,7 +81,7 @@ router.get('/', authMiddleware, async (req, res, next) => {
             SELECT
                 o.id, o.created_at, o.status,
                 o.total_amount, o.subtotal_amount, o.tax_amount, o.shipping_amount, o.convenience_fee,
-                o.shipping_address, o.payment_gateway, o.payment_method,
+                o.shipping_address, o.payment_gateway, o.payment_method, o.payment_status,
                 COALESCE(json_agg(
                                  json_build_object(
                                          'product_id', oi.product_id,
@@ -113,7 +115,7 @@ router.get('/', authMiddleware, async (req, res, next) => {
             }
         }
 
-        res.json({ success: true, data: orders });
+        res.json({ success: true, data: orders.map(withBankInstructions) });
     } catch (error) {
         next(error);
     }
@@ -132,11 +134,17 @@ router.get('/:id', authMiddleware, async (req, res, next) => {
             [id, req.userId]
         );
         if (!order) return res.status(404).json({ error: 'Order not found' });
-        res.json({ success: true, data: order });
+        res.json({ success: true, data: withBankInstructions(order) });
     } catch (error) {
         next(error);
     }
 });
+
+/** An unpaid bank-transfer order carries what its owner needs to pay it. */
+const withBankInstructions = (order) =>
+    order.payment_gateway?.toLowerCase() === 'bank_transfer' && PENDING_STATUSES.includes(order.status)
+        ? { ...order, bank_transfer: bankTransferInstructions(order) }
+        : order;
 
 /**
  * POST /api/orders
@@ -187,6 +195,21 @@ router.post('/', authMiddleware, async (req, res, next) => {
                 }
                 return res.status(400).json({ success: false, error: "Payment Initiation Failed: " + (err.message || "Unknown Error") });
             }
+        }
+
+        if (order.payment_gateway === 'bank_transfer') {
+            const instructions = bankTransferInstructions(order);
+            await notifyAdmin(`🏦 Order #${instructions.reference}: ₹${instructions.amount.toLocaleString('en-IN')} by IMPS. `
+                + 'Not paid yet: when the money is in the bank, set the order to Processing in Admin → Orders.');
+            const buyer = await db.oneOrNone('SELECT email, full_name FROM users WHERE id = $1', [req.userId]);
+            if (buyer) {
+                try {
+                    await emailService.sendBankTransferInstructions(buyer.email, instructions);
+                } catch (emailErr) {
+                    console.error(JSON.stringify({ event: 'email_failed', type: 'bank_transfer_instructions', orderId: order.id, error: emailErr.message }));
+                }
+            }
+            return res.status(201).json({ success: true, orderId: order.id, bankTransfer: instructions });
         }
 
         // Awaited deliberately: Lambda freezes the execution environment as soon as
@@ -284,7 +307,7 @@ router.put('/:id', authMiddleware, isAdmin, async (req, res, next) => {
             return res.status(400).json({ error: `Invalid status` });
         }
 
-        const current = await db.oneOrNone('SELECT status FROM orders WHERE id = $1', [id]);
+        const current = await db.oneOrNone('SELECT status, payment_gateway, payment_status FROM orders WHERE id = $1', [id]);
         if (!current) return res.status(404).json({ error: 'Order not found' });
         if (current.status === 'refunded') {
             return res.status(409).json({ error: status === 'refunded' ? REFUND_REFUSALS.already_refunded : 'A refunded order cannot be changed' });
@@ -318,9 +341,15 @@ router.put('/:id', authMiddleware, isAdmin, async (req, res, next) => {
         } else {
             // Another tab may have cancelled or refunded it since it was read:
             // then nothing changes and the customer must not be told otherwise.
+            // A bank-transfer order has no gateway to say it was paid: an admin moving
+            // it on from pending is the confirmation that the money arrived.
+            const confirmsTransfer = current.payment_gateway?.toLowerCase() === 'bank_transfer'
+                && current.payment_status !== 'paid' && CONFIRMED_STATUSES.includes(status);
             const updated = await db.oneOrNone(
-                `UPDATE orders SET status = $1 WHERE id = $2 AND status NOT IN ('cancelled', 'refunded') RETURNING id`, [status, id]);
+                `UPDATE orders SET status = $1, payment_status = CASE WHEN $3 THEN 'paid' ELSE payment_status END
+                  WHERE id = $2 AND status NOT IN ('cancelled', 'refunded') RETURNING id`, [status, id, confirmsTransfer]);
             if (!updated) return res.status(409).json({ error: 'The order was cancelled or refunded meanwhile. Reload it.' });
+            if (confirmsTransfer) await notifyOrder(id, 'paid');
         }
 
         const order = await db.one('SELECT * FROM orders WHERE id = $1', [id]);

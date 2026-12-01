@@ -6,6 +6,9 @@
 #   source infra/parameters.sh
 #   cd infra && sam build && sam deploy --parameter-overrides "$PARAMETER_OVERRIDES"
 #
+# BankTransferDetails (bank account shown to customers for IMPS) is HOLDER|BANK|ACCOUNT|IFSC,
+# with underscores for spaces; empty switches IMPS off. No comments inside the block below.
+#
 # Each line is passed to SAM as Key=Value; SAM splits on the first '=' only,
 # so a value that itself contains '=' (e.g. a DB URL's ?sslmode=require) is
 # safe. Values must not contain spaces -- strip spaces from a Gmail App
@@ -33,6 +36,7 @@ FrontendOriginPattern=
 BackendUrl=
 FrontendUrl=https://your-app.vercel.app
 WhatsAppMode=off
+BankTransferDetails=
 WhatsAppAccessToken=
 WhatsAppPhoneNumberId=
 WhatsAppBusinessNumber=

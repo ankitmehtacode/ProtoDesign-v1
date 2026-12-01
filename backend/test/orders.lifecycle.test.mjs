@@ -57,6 +57,8 @@ phonePeService.initiatePayment = async (...args) => {
 // ---- email boundary stub (no SMTP in tests) -------------------------------
 emailService.sendOrderConfirmation = async () => {};
 emailService.sendOrderStatusEmail = async () => {};
+const bankEmails = [];
+emailService.sendBankTransferInstructions = async (email, d) => { bankEmails.push({ email, d }); };
 const refundEmails = [];
 let failRefundEmail = false;
 emailService.sendRefundEmail = async (email, fullName, order) => {
@@ -1019,3 +1021,81 @@ describe('free gift with sale printers', () => {
     });
 });
 
+
+// ===========================================================================
+describe('bank transfer (IMPS): no fee, paid when an admin sees the money', () => {
+    const DETAILS = 'TEST_HOLDER_LTD|Test_Bank|123456789012|TEST0001234';
+    const withDetails = async (fn) => {
+        process.env.BANK_TRANSFER_DETAILS = DETAILS;
+        try { return await fn(); } finally { delete process.env.BANK_TRANSFER_DETAILS; }
+    };
+    const post = (user, productId, body = {}) => call('POST', '/api/orders', {
+        token: tokenFor(user),
+        body: { items: [{ product_id: productId, quantity: 1 }], shippingAddress: { phone: '9000000000' }, paymentGateway: 'bank_transfer', ...body },
+    });
+
+    it('creates a pending, fee-free order, never calls PhonePe, and returns where to pay', () => withDetails(async () => {
+        const user = await seedUser();
+        const product = await seedProduct({ stock: 3, price: '27099.00', category: '3d_printer' });
+        gateway.initiated = null;
+        const res = await post(user, product);
+        assert.equal(res.status, 201);
+        const row = await orderRow(res.body.orderId);
+        assert.deepEqual([row.status, row.payment_gateway, row.payment_method, row.convenience_fee, row.total_amount], ['pending', 'bank_transfer', 'imps', '0.00', '27099.00']);
+        assert.equal(gateway.initiated, null);
+        assert.equal(await stockOf(product), 2);
+        assert.deepEqual(res.body.bankTransfer, {
+            holder: 'TEST HOLDER LTD', bank: 'Test Bank', account: '123456789012', ifsc: 'TEST0001234',
+            amount: 27099, reference: res.body.orderId.slice(0, 8).toUpperCase(),
+        });
+        assert.equal(bankEmails.at(-1).d.reference, res.body.bankTransfer.reference);
+        // The owner sees the details on their orders while it is unpaid; nobody else does.
+        const mine = (await call('GET', '/api/orders', { token: tokenFor(user) })).body.data.find((o) => o.id === row.id);
+        assert.equal(mine.bank_transfer.account, '123456789012');
+        assert.equal((await call('GET', `/api/orders/${row.id}`, { token: tokenFor(await seedUser()) })).status, 404);
+    }));
+
+    it('is refused when no account is configured, and PhonePe cannot be paired with IMPS', async () => {
+        const user = await seedUser();
+        const product = await seedProduct({ stock: 3 });
+        assert.equal((await post(user, product)).status, 400);
+        assert.equal(await stockOf(product), 3);
+        process.env.BANK_TRANSFER_DETAILS = 'broken|details';
+        assert.equal((await post(user, product)).status, 400);
+        delete process.env.BANK_TRANSFER_DETAILS;
+        assert.equal((await post(user, product, { paymentGateway: 'phonepe', paymentMethod: 'imps' })).status, 400);
+    });
+
+    it('is marked paid when an admin moves it on, once, and can then be refunded', () => withDetails(async () => {
+        const [user, admin] = [await seedUser(), await seedUser({ admin: true })];
+        const product = await seedProduct({ stock: 3 });
+        const id = (await post(user, product)).body.orderId;
+        const put = (status) => call('PUT', `/api/orders/${id}`, { token: tokenFor(admin), body: { status } });
+        assert.equal((await orderRow(id)).payment_status, 'pending');
+        assert.equal((await put('processing')).status, 200);
+        assert.deepEqual([(await orderRow(id)).status, (await orderRow(id)).payment_status], ['processing', 'paid']);
+        assert.equal((await put('shipped')).status, 200);
+        assert.equal((await put('refunded')).status, 200);
+    }));
+
+    it('releases an unpaid hold after 72 hours, only when someone needs the stock', () => withDetails(async () => {
+        const [first, second] = [await seedUser(), await seedUser()];
+        const product = await seedProduct({ stock: 1 });
+        const held = (await post(first, product)).body.orderId;
+        await backdate(held, 71 * 60);
+        assert.equal((await post(second, product)).status, 409, 'still within 72 hours');
+        await backdate(held, 73 * 60);
+        assert.equal((await post(second, product)).status, 201, 'stale hold released');
+        assert.equal((await orderRow(held)).status, 'cancelled');
+    }));
+
+    it('never releases a bank-transfer order that was confirmed as paid', () => withDetails(async () => {
+        const [first, second, admin] = [await seedUser(), await seedUser(), await seedUser({ admin: true })];
+        const product = await seedProduct({ stock: 1 });
+        const held = (await post(first, product)).body.orderId;
+        await call('PUT', `/api/orders/${held}`, { token: tokenFor(admin), body: { status: 'processing' } });
+        await backdate(held, 100 * 60);
+        assert.equal((await post(second, product)).status, 409);
+        assert.equal((await orderRow(held)).status, 'processing');
+    }));
+});
