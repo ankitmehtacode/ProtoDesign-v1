@@ -100,7 +100,7 @@ export const QuoteContactCard = forwardRef<HTMLFormElement, Props>(function Quot
                     </p>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="grid gap-1.5">
                         <Label htmlFor="quote-email">Email</Label>
                         <Input
@@ -161,7 +161,7 @@ export const QuoteContactCard = forwardRef<HTMLFormElement, Props>(function Quot
                     {!sending && hasFile && <ArrowRight className="ml-2 h-5 w-5 transition-transform group-hover:translate-x-1" />}
                 </Button>
 
-                <ul className="grid gap-1.5 text-xs text-muted-foreground sm:grid-cols-3">
+                <ul className="grid grid-cols-1 gap-1.5 text-xs text-muted-foreground sm:grid-cols-3">
                     <li className="flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-primary" /> No payment now</li>
                     <li className="flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-primary" /> No account or password</li>
                     <li className="flex items-center gap-1.5"><Lock className="h-3.5 w-3.5 text-primary" /> Your design stays private</li>

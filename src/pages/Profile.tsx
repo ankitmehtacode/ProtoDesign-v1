@@ -295,7 +295,7 @@ export default function Profile() {
                                 </Dialog>
                             </div>
 
-                            <div className="grid md:grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 {addresses.map(addr => (
                                     <div key={addr.id} className="border rounded-xl p-4 relative group hover:border-primary/50 transition-colors">
                                         <div className="flex justify-between items-start mb-2">
@@ -409,7 +409,7 @@ export default function Profile() {
                                             </div>
 
                                             {/* Specs */}
-                                            <div className="grid md:grid-cols-2 gap-6">
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                                 <Card>
                                                     <CardHeader className="pb-3"><CardTitle className="text-sm uppercase text-muted-foreground">Print Settings</CardTitle></CardHeader>
                                                     <CardContent className="grid grid-cols-2 gap-4 text-sm">

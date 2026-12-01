@@ -176,7 +176,7 @@ export function LeadsSection({ initialFilter }: { initialFilter?: string }) {
                 )}
             </Panel>
 
-            <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
                 <Panel title="Landing pages" description="Where tracked visitors first arrived.">
                     {data.landings.length === 0 ? <Empty title="Nothing yet." /> : (
                         <ul className="divide-y text-sm">
@@ -203,7 +203,7 @@ export function LeadsSection({ initialFilter }: { initialFilter?: string }) {
                 </Panel>
             </div>
 
-            <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
                 <Panel title="Tools" description="Advisor and calculator runs, and how many were sent to WhatsApp (each one is a lead with a verified number).">
                     {data.tools.length === 0 ? <Empty title="No runs yet." /> : (
                         <ul className="divide-y text-sm">
@@ -232,7 +232,7 @@ export function LeadsSection({ initialFilter }: { initialFilter?: string }) {
 
             <Panel className="mt-6" title="Google Ads" description="Only people who opted in: ad clicks that became enquiries or orders go back to Google, and opted-in leads can be uploaded as a hashed audience.">
                 {ads.isError || !ads.data ? <Empty title={ads.isError ? "Couldn't load Google Ads status." : "Loading…"} body={ads.isError ? "Check that migration 019_ads.sql has been applied." : undefined} /> : (
-                    <div className="grid gap-6 px-5 py-4 text-sm md:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-6 px-5 py-4 text-sm md:grid-cols-2">
                         <div className="space-y-1.5">
                             <h3 className="flex items-center gap-2 font-medium"><Megaphone className="h-4 w-4" />Offline conversions</h3>
                             {!ads.data.feedEnabled ? (

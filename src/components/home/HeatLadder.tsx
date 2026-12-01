@@ -298,7 +298,7 @@ export const HeatLadder = () => {
                                     aria-label={r.name}
                                     className="group-data-[motion=on]:absolute group-data-[motion=on]:inset-0 group-data-[motion=on]:flex group-data-[motion=on]:items-center max-md:group-data-[motion=on]:items-start"
                                 >
-                                    <div className="grid w-full items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
+                                    <div className="grid grid-cols-1 w-full items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
                                         <div className="max-w-2xl">
                                             <p className="flex items-baseline gap-1.5 leading-none" style={{ color: heat(r.temp) }}>
                                                 <span className="text-4xl font-extralight tabular-nums tracking-[-0.04em] md:text-5xl">{r.tempFigure}</span>
@@ -319,7 +319,7 @@ export const HeatLadder = () => {
                                                     <li key={s} className="rounded-full border border-foreground/10 px-3 py-1 text-xs font-light tracking-[0.01em] text-foreground/70">{s}</li>
                                                 ))}
                                             </ul>
-                                            <dl className="mt-6 grid items-baseline gap-x-4 gap-y-2.5 text-sm font-light text-foreground/80 sm:grid-cols-[7rem_1fr]">
+                                            <dl className="mt-6 grid grid-cols-1 items-baseline gap-x-4 gap-y-2.5 text-sm font-light text-foreground/80 sm:grid-cols-[7rem_1fr]">
                                                 <dt className="text-[10px] uppercase tracking-[0.18em] text-foreground/55">Replaces</dt>
                                                 <dd>{r.replaces}</dd>
                                                 <dt className="text-[10px] uppercase tracking-[0.18em] text-foreground/55">Your printer</dt>

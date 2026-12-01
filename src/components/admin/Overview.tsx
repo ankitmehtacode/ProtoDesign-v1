@@ -57,7 +57,7 @@ export function Overview({ orders, quotes, products, go }: {
                 <Kpi label="Cancellations" value={String(now.cancelled)} change={delta(now.cancelled, before.cancelled)} hint={now.placed ? `${Math.round((now.cancelled / now.placed) * 100)}% of placed` : undefined} invert />
             </div>
 
-            <div className="mt-4 grid gap-4 xl:grid-cols-3">
+            <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
                 <Panel title="Revenue" description={`Confirmed orders per day · ${formatINR(now.revenue)} total`} className="xl:col-span-2">
                     <div className="h-72 px-2 pb-3 pt-4">
                         {now.revenue === 0 ? (
@@ -107,7 +107,7 @@ export function Overview({ orders, quotes, products, go }: {
                 </Panel>
             </div>
 
-            <div className="mt-4 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+            <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
                 <Panel title="Orders by status" description={`${statusTotal} placed in the period`}>
                     {statusTotal === 0 ? <Empty title="No orders in this period" /> : (
                         <div className="space-y-3 p-5">

@@ -266,7 +266,7 @@ const Checkout = () => {
             <div className="container mx-auto px-4">
                 <h1 className="text-4xl font-bold mb-8 font-display">Checkout</h1>
 
-                <div className="grid lg:grid-cols-3 gap-8">
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                     <div className="lg:col-span-2 space-y-6">
                         {/* Shipping Address Section */}
                         <Card className="p-6 shadow-sm">
@@ -293,7 +293,7 @@ const Checkout = () => {
                                 )}
                             </div>
 
-                            <div className="grid md:grid-cols-2 gap-6">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                 <div className="space-y-2">
                                     <Label htmlFor="fullName">Receiver's Full Name *</Label>
                                     <Input id="fullName" name="fullName" value={formData.fullName} onChange={handleInputChange} placeholder="E.g. Rahul Sharma" />

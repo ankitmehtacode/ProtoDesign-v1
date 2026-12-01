@@ -106,7 +106,7 @@ export function LeadCapture({ interest, form, productId, productName }: {
             <p className="mt-1 text-sm text-muted-foreground">
                 {productName ? `Asking about ${productName}. ` : ""}{copy.body}
             </p>
-            <form onSubmit={submit} className="mt-4 grid gap-3 sm:grid-cols-2">
+            <form onSubmit={submit} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="grid gap-1.5">
                     <Label htmlFor={`lead-name-${form}`}>Name</Label>
                     <Input id={`lead-name-${form}`} value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoComplete="name" />

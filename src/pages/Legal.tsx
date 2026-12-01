@@ -292,7 +292,7 @@ export const ContactPage = () => (
     <LegalPageLayout title="Contact Us" lastUpdated="January 12, 2026">
         <p>We are here to help! Reach out to us via:</p>
 
-        <div className="grid gap-6 md:grid-cols-2 mt-8">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 mt-8">
             <div className="p-6 border rounded-lg bg-muted/20">
                 <h4 className="font-semibold text-lg mb-2 flex items-center gap-2"><Phone className="w-5 h-5 text-primary"/> Phone</h4>
                 <p>+91 8249581682</p>

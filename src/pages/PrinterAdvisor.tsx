@@ -86,7 +86,7 @@ export default function PrinterAdvisor() {
                 <section id="advice" className="mt-12 scroll-mt-28 space-y-6" aria-live="polite">
                     <h2 className="font-display text-2xl font-bold">{advice.result.headline}</h2>
                     {advice.result.note && <p className="text-muted-foreground">{advice.result.note}</p>}
-                    <ol className="grid gap-4 md:grid-cols-3">
+                    <ol className="grid grid-cols-1 gap-4 md:grid-cols-3">
                         {advice.result.picks.map((p, i) => (
                             <li key={p.id} className="flex flex-col rounded-xl border bg-card p-5">
                                 <span className="text-xs font-semibold text-primary">#{i + 1}</span>

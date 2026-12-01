@@ -63,7 +63,7 @@ export const ShopPaths = () => {
                     </Link>
                 </div>
 
-                <ul className="mt-10 grid gap-6 md:grid-cols-3">
+                <ul className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
                     {PATHS.map((path, i) => (
                         <li key={path.to}>
                             <Link
