@@ -6,7 +6,7 @@
  */
 export type PaymentMethod = "upi" | "net_banking" | "debit_card" | "credit_card";
 
-export const PAYMENT_FEE_BPS: Record<PaymentMethod, number> = { upi: 0, net_banking: 0, debit_card: 150, credit_card: 350 };
+export const PAYMENT_FEE_BPS: Record<PaymentMethod, number> = { upi: 0, net_banking: 50, debit_card: 150, credit_card: 350 };
 
 /** Rupees in, whole rupees out. */
 export const convenienceFee = (amount: number, method: PaymentMethod) =>

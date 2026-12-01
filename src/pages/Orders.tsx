@@ -397,7 +397,7 @@ export default function Orders() {
                                                     </div>
                                                     {Number(order.convenience_fee ?? 0) > 0 && (
                                                         <div className="flex justify-between items-center p-3 bg-muted/30 border border-dashed rounded-lg">
-                                                            <span className="text-sm font-medium text-muted-foreground">Convenience fee (card)</span>
+                                                            <span className="text-sm font-medium text-muted-foreground">Convenience fee</span>
                                                             <span className="font-bold text-sm">{formatINR(Number(order.convenience_fee))}</span>
                                                         </div>
                                                     )}

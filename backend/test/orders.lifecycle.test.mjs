@@ -902,10 +902,10 @@ describe('payment methods: UPI free, cards with a convenience fee', () => {
         body: { items: [{ product_id: productId, quantity: 1 }], shippingAddress: { phone: '9000000000' }, paymentGateway: 'phonepe', ...body },
     });
 
-    it('charges 3.5% for credit, 1.5% for debit and nothing for UPI, on items + shipping, in whole rupees', async () => {
+    it('charges 3.5% for credit, 1.5% for debit, 0.5% for net banking and nothing for UPI, on items + shipping, in whole rupees', async () => {
         const user = await seedUser();
         const product = await seedProduct({ stock: 10, price: '27099.00', category: '3d_printer' }); // ships free
-        const cases = [['credit_card', '948.00'], ['debit_card', '406.00'], ['upi', '0.00'], ['net_banking', '0.00']];
+        const cases = [['credit_card', '948.00'], ['debit_card', '406.00'], ['upi', '0.00'], ['net_banking', '135.00']];
         for (const [method, fee] of cases) {
             const res = await post(user, product, { paymentMethod: method });
             assert.equal(res.status, 201, method);

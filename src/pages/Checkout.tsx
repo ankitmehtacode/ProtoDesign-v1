@@ -377,7 +377,7 @@ const Checkout = () => {
                                 {selectedGateway !== 'cod' && (
                                     <div className="flex justify-between text-sm">
                                         <span>
-                                            Convenience fee {fee > 0 ? `(${selectedGateway === 'credit_card' ? 'credit' : 'debit'} card, ${feePercent(selectedGateway)})` : `(${selectedGateway === 'net_banking' ? 'net banking' : 'UPI'})`}
+                                            Convenience fee ({{ upi: 'UPI', net_banking: 'net banking', debit_card: 'debit card', credit_card: 'credit card' }[selectedGateway]}{fee > 0 ? `, ${feePercent(selectedGateway)}` : ''})
                                         </span>
                                         <span className={fee === 0 ? "text-green-300 font-bold" : "font-medium"}>{fee === 0 ? "₹0" : formatINR(fee)}</span>
                                     </div>
