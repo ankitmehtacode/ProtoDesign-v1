@@ -47,6 +47,7 @@ import { INTEREST_FOR_CATEGORY, LeadCapture } from '@/components/LeadCapture';
 import { ProductAlert } from '@/components/ProductAlert';
 import { track } from '@/lib/analytics';
 import { resolveComparisons, type ResolvedComparison } from '@/seo/guides.js';
+import { brandCollectionFor, collectionLabel, resolveCollections } from '@/seo/collections.js';
 import NotFound from "./NotFound";
 
 // --- INTERFACES ---
@@ -240,6 +241,8 @@ const ProductDetail = () => {
     const [product, setProduct] = useState<Product | null>(null);
     const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
     const [comparisons, setComparisons] = useState<ResolvedComparison<Product>[]>([]);
+    // The brand page this printer belongs to, if the catalogue has one.
+    const [brandPage, setBrandPage] = useState<{ path: string; label: string } | null>(null);
     const [notFound, setNotFound] = useState(false);
     const [reviews, setReviews] = useState<Review[]>([]);
 
@@ -316,6 +319,7 @@ const ProductDetail = () => {
                 } catch (e) { console.error("Failed to load reviews"); }
 
                 // Its own try: a failed "You may also like" must not send the visitor away from the product.
+                setBrandPage(null);
                 if (fetchedProduct.category) {
                     try {
                         const categoryRes = await apiService.getProducts(fetchedProduct.category);
@@ -323,6 +327,8 @@ const ProductDetail = () => {
                         const list: Product[] = Array.isArray(categoryRes) ? categoryRes : (categoryRes.data || []);
                         setRelatedProducts(list.filter((p: Product) => p.id !== fetchedProduct.id).slice(0, 10));
                         setComparisons(resolveComparisons(list).filter((r) => r.a.id === fetchedProduct.id || r.b.id === fetchedProduct.id));
+                        const brand = brandCollectionFor(resolveCollections(list), fetchedProduct);
+                        setBrandPage(brand ? { path: brand.path, label: collectionLabel(brand) } : null);
                     } catch (e) { console.error("Failed to load related products", e); }
                 }
 
@@ -1186,6 +1192,12 @@ const ProductDetail = () => {
                         </article>
                     </div>
                 </div>
+
+                {brandPage && (
+                    <p className="mb-8 text-sm">
+                        <Link to={brandPage.path} className="font-medium text-primary hover:underline">See all {brandPage.label}</Link>
+                    </p>
+                )}
 
                 {comparisons.length > 0 && (
                     <section className="mb-16 border-t border-border/60 pt-16">

@@ -20,6 +20,7 @@ import {
     plainText, productBrand, productDescription, productLd, productTitle, productUrl, quoteServiceLd,
     istDay, saleLastDay, specMap, websiteLd,
 } from "../src/seo/site.js";
+import { collectionLabel, collectionLd, resolveCollections } from "../src/seo/collections.js";
 import {
     COMPARE_HUB, INDORE, USE_CASES, USE_CASE_HUB, compareDescription, compareHubLd, compareLd, compareTitle,
     resolveComparisons, caseHubLd, caseLd, casePath, indoreLd,
@@ -111,6 +112,7 @@ function productBody(p, categoryName, categoryPath) {
         `<p class="mt-3 text-lg">${esc(priceText(p))} · GST included · ${stockText(p)} · ${printer ? "Free shipping across India" : "Delivered across India"}</p>` +
         (specs.length ? `<ul class="mt-4 space-y-1 text-sm">${specs.map(([k, v]) => `<li>${esc(k)}: ${esc(v)}</li>`).join("")}</ul>` : "") +
         (desc ? `<p class="mt-4 max-w-xl text-muted-foreground">${esc(desc)}</p>` : "") +
+        linkList("More 3D printers", collections.filter((c) => c.kind === "brand" && c.items.some((x) => x.id === p.id)).map((c) => [c.path, `See all ${collectionLabel(c)}`])) +
         linkList("Compare", compareLinks(comparisons.filter((r) => r.a.id === p.id || r.b.id === p.id))) +
         relatedLinks(p));
 }
@@ -165,7 +167,7 @@ const template = await readFile(join(DIST, "index.html"), "utf8");
 // static page matches what visitors see. Vite compiles the TSX and resolves "@/".
 const ROOT = new URL("../", import.meta.url).pathname;
 const vite = await createServer({ root: ROOT, appType: "custom", logLevel: "error", server: { middlewareMode: true, hmr: false } });
-const { renderPage, renderFaq, renderComparison, renderCompareHub, renderUseCase, renderUseCaseHub, renderIndore } = await vite.ssrLoadModule("/src/seo/ssr.tsx");
+const { renderPage, renderFaq, renderCollection, renderComparison, renderCompareHub, renderUseCase, renderUseCaseHub, renderIndore } = await vite.ssrLoadModule("/src/seo/ssr.tsx");
 
 let products = [];
 let festival = null;
@@ -184,6 +186,9 @@ try {
 }
 
 const comparisons = resolveComparisons(products);
+// Brand and budget pages (src/seo/collections.js): only those the catalogue supports today.
+const collections = resolveCollections(products);
+const collectionLinks = (kind) => collections.filter((c) => c.kind === kind).map((c) => [c.path, `${collectionLabel(c)} (${c.inStock.length} in stock)`]);
 const linkList = (heading, links) => links.length
     ? `<h2 class="mt-8 text-xl font-bold">${esc(heading)}</h2><ul class="mt-3 space-y-1 text-sm">${links
         .map(([href, label]) => `<li><a href="${href}">${esc(label)}</a></li>`).join("")}</ul>`
@@ -206,7 +211,9 @@ for (const [route, meta] of Object.entries(PAGES)) {
     const priceFaq = meta.category === PRINTER_CATEGORY ? printerPriceFaq(inCategory) : [];
     if (!meta.noindex && priceFaq.length) ld.push(faqLd(priceFaq, route));
     const extra = route === "/custom" ? renderFaq() + linkList("What people print with us", useCaseLinks)
-        : priceFaq.length ? renderFaq(route, { items: priceFaq, heading: "3D printer prices in India: common questions" }) + linkList("Compare 3D printers", compareLinks(comparisons)) : "";
+        : priceFaq.length ? renderFaq(route, { items: priceFaq, heading: "3D printer prices in India: common questions" })
+            + linkList("Shop 3D printers by brand", collectionLinks("brand")) + linkList("Shop 3D printers by budget", collectionLinks("budget"))
+            + linkList("Compare 3D printers", compareLinks(comparisons)) : "";
     await write(route, render(template,
         head({ title: meta.title, description: meta.description, canonical: `${SITE_URL}${route}`, noindex: meta.noindex, ld }),
         meta.noindex ? "" : renderedBody(route) ?? pageBody(meta, inCategory, extra)));
@@ -240,6 +247,10 @@ const guide = async (route, headProps, bodyHtml) => {
 for (const r of comparisons) {
     await guide(r.path, { title: compareTitle(r.cmp), description: compareDescription(r), image: r.a.images[0] ?? r.a.image_url ?? DEFAULT_IMAGE, ld: compareLd(r) },
         renderComparison({ r, others: comparisons.filter((x) => x !== r) }));
+}
+for (const c of collections) {
+    await guide(c.path, { title: c.title, description: c.description, image: c.inStock[0].images?.[0] ?? c.inStock[0].image_url ?? DEFAULT_IMAGE, ld: collectionLd(c) },
+        renderCollection({ c, others: collections.filter((x) => x !== c) }));
 }
 // Written even without comparisons (catalogue unavailable): the footer links here from every page.
 await guide(COMPARE_HUB.path, { title: COMPARE_HUB.title, description: COMPARE_HUB.description, ld: compareHubLd() }, renderCompareHub({ items: comparisons }));
@@ -319,6 +330,7 @@ function llmsTxt(list, festival) {
         "",
         "## Guides",
         ...comparisons.map((r) => `- [${md(`${r.cmp.a.name} vs ${r.cmp.b.name}`)}](${SITE_URL}${r.path}): ${md(compareDescription(r))}`),
+        ...collections.map((c) => `- [${md(c.h1)}](${SITE_URL}${c.path}): ${md(c.description)}`),
         ...USE_CASES.map((u) => `- [${md(u.h1)}](${SITE_URL}${casePath(u)}): ${md(u.description)}`),
         `- [${md(INDORE.h1)}](${SITE_URL}${INDORE.path}): ${md(INDORE.description)}`,
         "",

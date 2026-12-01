@@ -15,6 +15,8 @@ import { productImageUrls, sizedImage, type Product } from "@/components/shop/pr
 import { FACTS } from "@/seo/faq.js";
 import { comparableSpecs, festivalRegularPrice, saleLastDay } from "@/seo/site.js";
 import { COMPARE_HUB, INDORE, USE_CASES, USE_CASE_HUB, casePath, type ResolvedComparison, type UseCase } from "@/seo/guides.js";
+import { collectionLabel, type Collection } from "@/seo/collections.js";
+import { productUrl } from "@/seo/site.js";
 
 export type Resolved = ResolvedComparison<Product>;
 
@@ -135,6 +137,40 @@ export function CompareHubView({ items }: { items: Resolved[] }) {
                         body={`${formatINR(Number(a.price))} vs ${formatINR(Number(b.price))}, GST included`} />
                 ))}
                 <LinkCard to="/printers" title="All 3D printers" body="Every printer we sell, with prices in rupees." />
+            </div>
+        </Shell>
+    );
+}
+
+// --- Brand and budget collections -----------------------------------------------
+
+export type ResolvedCollection = Collection & { items: Product[]; inStock: Product[] };
+
+/** /printers/elegoo and /printers/under-50000: the printers behind the heading, as links, then the questions answered from them. */
+export function CollectionView({ c, others }: { c: ResolvedCollection; others: ResolvedCollection[] }) {
+    return (
+        <Shell eyebrow={c.kind === "brand" ? "3D printer brand" : "3D printers by budget"} title={c.h1} intro={c.intro}>
+            <ul className="mt-10 grid gap-4 sm:grid-cols-2">
+                {c.items.map((p) => {
+                    const image = productImageUrls(p)[0];
+                    return (
+                        <li key={p.id}>
+                            {/* A real link, so crawlers and visitors go from the collection to the printer. */}
+                            <Link to={new URL(productUrl(p)).pathname} className="flex h-full flex-col rounded-xl border bg-card p-5 hover:border-foreground/40">
+                                {image && <img src={sizedImage(image, 640)} alt={p.name} width={640} height={640} loading="lazy" className="aspect-square w-full rounded-lg bg-muted object-contain" />}
+                                <span className="mt-4 font-semibold">{p.name}</span>
+                                <PriceLine p={p} />
+                                <span className={`text-sm ${p.stock > 0 ? "text-green-300" : "text-muted-foreground"}`}>{stockText(p)}</span>
+                            </Link>
+                        </li>
+                    );
+                })}
+            </ul>
+            <Faq items={c.faq} heading={`${c.kind === "brand" ? c.name : "Budget"} 3D printers in India: common questions`} />
+            <div className="mt-12 space-y-4">
+                {others.slice(0, 8).map((o) => <LinkCard key={o.path} to={o.path} title={collectionLabel(o)} body={`${o.inStock.length} in stock from ${formatINR(o.min)}`} />)}
+                <LinkCard to="/printers" title="All 3D printers" body="Every printer we sell, with prices in rupees." />
+                <LinkCard to="/compare" title="Compare 3D printers" body="Printers people often choose between, side by side." />
             </div>
         </Shell>
     );
