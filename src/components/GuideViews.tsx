@@ -64,7 +64,7 @@ export function ComparisonView({ r, others }: { r: Resolved; others: Resolved[] 
     const cheaper = Number(a.price) < Number(b.price) ? cmp.a.name : cmp.b.name;
     return (
         <Shell eyebrow="Compare 3D printers" title={`${cmp.a.name} vs ${cmp.b.name}`} intro={cmp.intro}>
-            <div className="mt-10 grid gap-4 sm:grid-cols-2">
+            <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {([[a, cmp.a.name], [b, cmp.b.name]] as const).map(([p, name]) => {
                     const image = productImageUrls(p)[0];
                     return (
@@ -104,7 +104,7 @@ export function ComparisonView({ r, others }: { r: Resolved; others: Resolved[] 
 
             <section className="mt-12">
                 <h2 className="font-display text-2xl font-bold">Which should you buy?</h2>
-                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="rounded-xl border bg-card p-5"><h3 className="font-semibold">Choose the {cmp.a.name} if</h3><p className="mt-2 text-sm text-muted-foreground">{cmp.chooseA}</p></div>
                     <div className="rounded-xl border bg-card p-5"><h3 className="font-semibold">Choose the {cmp.b.name} if</h3><p className="mt-2 text-sm text-muted-foreground">{cmp.chooseB}</p></div>
                 </div>
@@ -150,7 +150,7 @@ export type ResolvedCollection = Collection & { items: Product[]; inStock: Produ
 export function CollectionView({ c, others }: { c: ResolvedCollection; others: ResolvedCollection[] }) {
     return (
         <Shell eyebrow={c.kind === "brand" ? "3D printer brand" : "3D printers by budget"} title={c.h1} intro={c.intro}>
-            <ul className="mt-10 grid gap-4 sm:grid-cols-2">
+            <ul className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {c.items.map((p) => {
                     const image = productImageUrls(p)[0];
                     return (
@@ -200,7 +200,7 @@ export function UseCaseView({ u }: { u: UseCase }) {
 
             <section className="mt-12">
                 <h2 className="font-display text-2xl font-bold">Which material?</h2>
-                <dl className="mt-4 grid gap-4 sm:grid-cols-3">
+                <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
                     {u.materials.map((m) => (
                         <div key={m.material} className="rounded-xl border bg-card p-5">
                             <dt className="font-semibold">{m.material}</dt>

@@ -118,7 +118,7 @@ export const Footer = () => {
                     {/* Each claim here must match the shipping policy and checkout. */}
                     {/* Stacked on phones; one line with dot separators from md, drawn by CSS so a wrap never leaves one dangling. */}
                     <ul className="flex flex-col gap-1 md:flex-row md:flex-wrap md:gap-x-4 md:[&>li+li]:before:mr-4 md:[&>li+li]:before:content-['•']">
-                        <li>Pay via PhonePe or cash on delivery</li>
+                        <li>Pay by UPI, card, net banking, IMPS or cash on delivery</li>
                         <li>Dispatched in 2–3 business days</li>
                         <li>Email replies within 24 hours</li>
                     </ul>

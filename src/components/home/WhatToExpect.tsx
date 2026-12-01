@@ -71,7 +71,7 @@ const ROWS: { term: string; detail: ReactNode }[] = [
     },
     {
         term: "Shipping",
-        detail: <><Fig>{formatINR(FACTS.shippingOnlineInr)}</Fig> per order paid online. <Fig>Free</Fig> on any order with a 3D printer.</>,
+        detail: <><Fig>{formatINR(FACTS.shippingOnlineInr)}</Fig> per order paid online. <Fig>Free</Fig> on any order with a 3D printer or a printer accessory.</>,
     },
     {
         term: "If it's wrong",
@@ -93,7 +93,7 @@ export const WhatToExpect = () => (
         {/* A faint mint wash behind the heading: the same light the hero climbs through */}
         <div aria-hidden className="absolute -left-40 top-10 -z-10 h-[36rem] w-[36rem] rounded-full [background:radial-gradient(closest-side,hsl(152_55%_45%/0.08),transparent)]" />
 
-        <div className="container mx-auto grid gap-14 px-4 py-24 md:py-32 lg:grid-cols-12 lg:gap-16">
+        <div className="container mx-auto grid grid-cols-1 gap-14 px-4 py-24 md:py-32 lg:grid-cols-12 lg:gap-16">
             <div className="lg:col-span-4">
                 <div className="lg:sticky lg:top-32">
                     <p className={LABEL}>Before you pay</p>
@@ -128,7 +128,7 @@ export const WhatToExpect = () => (
                 {ROWS.map(({ term, detail }, i) => (
                     <div
                         key={term}
-                        className="group relative grid gap-3 border-b border-foreground/10 py-7 sm:grid-cols-[2.5rem_9rem_1fr] sm:gap-6 md:py-8"
+                        className="group relative grid grid-cols-1 gap-3 border-b border-foreground/10 py-7 sm:grid-cols-[2.5rem_9rem_1fr] sm:gap-6 md:py-8"
                     >
                         {/* A mint rule draws across the row you're reading */}
                         <span aria-hidden className="absolute inset-x-0 -bottom-px h-px origin-left scale-x-0 bg-primary transition-transform duration-500 ease-out group-hover:scale-x-100" />

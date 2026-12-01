@@ -241,8 +241,12 @@ export const quoteServiceLd = () => ({
 });
 
 // Mirrors backend/src/services/order.service.js: an order containing a 3D
-// printer ships free; any other order pays ONLINE_SHIPPING_PAISE when paid online.
+// printer or an accessory ships free when paid online; any other order pays
+// ONLINE_SHIPPING_PAISE.
 export const PRINTER_CATEGORY = "3d_printer";
+export const ACCESSORY_CATEGORY = "accessory";
+/** @param {{ category?: string }} p */
+export const shipsFree = (p) => p.category === PRINTER_CATEGORY || p.category === ACCESSORY_CATEGORY;
 const ONLINE_SHIPPING_INR = 199;
 
 /**
@@ -316,7 +320,7 @@ export const productLd = (p, categoryName, categoryPath) => {
                 shippingDetails: {
                     "@type": "OfferShippingDetails",
                     shippingDestination: { "@type": "DefinedRegion", addressCountry: "IN" },
-                    shippingRate: { "@type": "MonetaryAmount", value: p.category === PRINTER_CATEGORY ? 0 : ONLINE_SHIPPING_INR, currency: "INR" },
+                    shippingRate: { "@type": "MonetaryAmount", value: shipsFree(p) ? 0 : ONLINE_SHIPPING_INR, currency: "INR" },
                     deliveryTime: {
                         "@type": "ShippingDeliveryTime",
                         handlingTime: { "@type": "QuantitativeValue", minValue: 2, maxValue: 3, unitCode: "DAY" },

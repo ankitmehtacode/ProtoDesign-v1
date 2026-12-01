@@ -166,4 +166,42 @@ describe('PUT /api/products/:id', () => {
 
         assert.equal((await put(p.id, { ...base, compare_at_price: -5 })).status, 400);
     });
+
+    describe('stock', () => {
+        const stockOf = async (id) => (await db.one('SELECT stock FROM products WHERE id = $1', [id])).stock;
+        const withStock = async (n) => (await db.one(`INSERT INTO products (name, price, stock) VALUES ('S', 10, $1) RETURNING id`, [n])).id;
+
+        it('keeps units reserved by an order placed while the form was open', async () => {
+            const id = await withStock(1);
+            // The editor opens showing 1; a customer then reserves it (stock 0).
+            await db.none('UPDATE products SET stock = stock - 1 WHERE id = $1', [id]);
+            const res = await put(id, { ...base, stock: 1, stock_was: 1, category: 'accessory' });
+            assert.equal(res.status, 200, JSON.stringify(res.body));
+            assert.equal(await stockOf(id), 0, 'saving an unrelated field must not hand the sold unit back');
+        });
+
+        it('applies the admin\'s own change on top of the live count', async () => {
+            const id = await withStock(3);
+            await db.none('UPDATE products SET stock = stock - 2 WHERE id = $1', [id]);
+            await put(id, { ...base, stock: 5, stock_was: 3 });
+            assert.equal(await stockOf(id), 3, '1 left + the 2 the admin added');
+            await put(id, { ...base, stock: 0, stock_was: 3 });
+            assert.equal(await stockOf(id), 0, 'never below zero');
+        });
+
+        it('sets stock outright for a client that does not say what it loaded', async () => {
+            const id = await withStock(3);
+            await put(id, { ...base, stock: 7 });
+            assert.equal(await stockOf(id), 7);
+        });
+
+        it('refuses stock that is not a whole number in range, and changes nothing', async () => {
+            const id = await withStock(4);
+            for (const bad of [-1, 2.5, 'abc', 1_000_001]) {
+                assert.equal((await put(id, { ...base, stock: bad })).status, 400, String(bad));
+            }
+            assert.equal((await put(id, { ...base, stock: 1, stock_was: 'x' })).status, 400);
+            assert.equal(await stockOf(id), 4);
+        });
+    });
 });

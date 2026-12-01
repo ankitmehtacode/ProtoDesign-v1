@@ -70,7 +70,7 @@ export default function FilamentCalculator() {
             <form onSubmit={submit} className="mt-10 space-y-6 rounded-2xl border bg-card p-6 md:p-8">
                 <Choice<Material> label="Material" name="material" value={material} onChange={setMaterial}
                     options={MATERIALS.map((m) => ({ value: m, label: m }))} />
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="grid gap-1.5">
                         <Label htmlFor="ppw">Prints a week</Label>
                         <Input id="ppw" type="number" inputMode="numeric" min={1} max={500} required value={printsPerWeek} onChange={(e) => setPrintsPerWeek(e.target.value)} />

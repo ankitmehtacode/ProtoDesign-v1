@@ -256,7 +256,7 @@ export const ReturnPage = () => (
 
 // --- 4. SHIPPING POLICY ---
 export const ShippingPage = () => (
-    <LegalPageLayout title="Shipping Policy" lastUpdated="January 12, 2026">
+    <LegalPageLayout title="Shipping Policy" lastUpdated="December 2, 2026">
         <h3>1. Order Processing</h3>
         <p>
             All in-stock orders (Printers, Filaments, Accessories) are processed and dispatched within <strong>2-3 business days</strong>.
@@ -275,7 +275,9 @@ export const ShippingPage = () => (
 
         <h3>3. Shipping Costs</h3>
         <p>
-            Shipping charges are calculated at checkout based on the total weight of the package and your destination pincode.
+            Shipping is a flat charge per order, shown at checkout before you pay: ₹199 when you pay online, and ₹300 with cash on delivery.
+            An order that includes a 3D printer ships free, and an order with a printer accessory ships free when paid online.
+            3D printers cannot be paid by cash on delivery.
         </p>
 
         <h3>4. Tracking</h3>
@@ -290,7 +292,7 @@ export const ContactPage = () => (
     <LegalPageLayout title="Contact Us" lastUpdated="January 12, 2026">
         <p>We are here to help! Reach out to us via:</p>
 
-        <div className="grid gap-6 md:grid-cols-2 mt-8">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 mt-8">
             <div className="p-6 border rounded-lg bg-muted/20">
                 <h4 className="font-semibold text-lg mb-2 flex items-center gap-2"><Phone className="w-5 h-5 text-primary"/> Phone</h4>
                 <p>+91 8249581682</p>

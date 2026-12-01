@@ -23,8 +23,8 @@ function statusBadge(product: Product): { label: string; tone: 'alert' | 'brand'
     if (product.created_at && Date.now() - new Date(product.created_at).getTime() < NEW_FOR_DAYS * DAY_MS) {
         return { label: 'New', tone: 'brand' };
     }
-    // Mirrors the server rule: carts containing a printer ship free.
-    if (product.category === '3d_printer') return { label: 'Free shipping', tone: 'brand' };
+    // Mirrors the server rule: carts containing a printer or an accessory ship free.
+    if (product.category === '3d_printer' || product.category === 'accessory') return { label: 'Free shipping', tone: 'brand' };
     return null;
 }
 

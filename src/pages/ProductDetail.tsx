@@ -467,10 +467,14 @@ const ProductDetail = () => {
                 short_description: editState.short_description,
                 price: editState.price,
                 stock: editState.stock,
+                // What the editor opened with: the server applies only this edit's change to
+                // stock, so units reserved by orders placed meanwhile stay reserved.
+                stock_was: product.stock,
                 category: editState.category,
                 sub_category: editState.sub_category,
                 specifications: JSON.stringify(specsToSave),
-                is_archived: false,
+                // Unchanged by this editor: saving copy must not put an archived product back on sale.
+                is_archived: Boolean(product.is_archived),
                 images,
                 videoUrl,
                 imagesToDelete: editState.deletedImageIds,

@@ -211,7 +211,7 @@ export function SearchDemandSection() {
                 )}
             </Panel>
 
-            <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
                 <Panel title="Rising searches" description="At least doubled against the period before: demand to stock and write for early.">
                     {(data.rising ?? []).length === 0 ? <Empty title={compare ? "Nothing rising this period." : "Not enough history yet."} body={compare ? undefined : `Rising searches need the full ${data.days} days before this period.`} /> : (
                         <ul className="divide-y text-sm">

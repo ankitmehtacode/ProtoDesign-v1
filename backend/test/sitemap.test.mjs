@@ -49,3 +49,23 @@ describe('GET /sitemap.xml', () => {
         assert.doesNotMatch(xml, /test\/\/custom/);
     });
 });
+
+describe('GET /feeds/google-products.xml shipping', () => {
+    it('charges what checkout charges online: printers and accessories free, the rest ₹199', async () => {
+        const img = 'https://res.cloudinary.com/demo/image/upload/x.jpg';
+        for (const [slug, category] of [['feed-printer', '3d_printer'], ['feed-accessory', 'accessory'], ['feed-filament', 'filament']]) {
+            await db.none('INSERT INTO products (name, slug, price, stock, category, image_url) VALUES ($1, $1, 500, 3, $2, $3)', [slug, category, img]);
+        }
+        const feed = (await handler({
+            version: '2.0', routeKey: '$default', rawPath: '/feeds/google-products.xml', rawQueryString: '',
+            headers: { host: 'example.lambda-url.ap-southeast-1.on.aws' },
+            requestContext: { http: { method: 'GET', path: '/feeds/google-products.xml', sourceIp: '203.0.113.7' }, domainName: 'example' },
+            isBase64Encoded: false,
+        }, {})).body;
+        const shippingFor = (slug) => feed.split('<item>').find((i) => i.includes(`/product/${slug}<`))?.match(/<g:shipping>.*?<g:price>([^<]+)<\/g:price>/s)?.[1];
+        assert.equal(shippingFor('feed-printer'), '0.00 INR');
+        assert.equal(shippingFor('feed-accessory'), '0.00 INR');
+        assert.equal(shippingFor('feed-filament'), '199.00 INR');
+    });
+});
+

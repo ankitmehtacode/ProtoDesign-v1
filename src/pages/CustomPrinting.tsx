@@ -262,7 +262,7 @@ export default function CustomPrinting() {
                     </span>
                 </div>
 
-                <div className="grid lg:grid-cols-12 gap-8 items-start">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
 
                     {/* LEFT COLUMN: Viewer */}
                     <div className="lg:col-span-7 lg:sticky lg:top-24 space-y-4">
@@ -301,7 +301,7 @@ export default function CustomPrinting() {
                                     onError={(message) => { toast.error(message); clearModel(); }}
                                 />
                                 {!file && (
-                                    <div {...getRootProps()} className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black/20 cursor-pointer hover:bg-black/30 transition text-white">
+                                    <div {...getRootProps()} className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black/20 px-6 text-center cursor-pointer hover:bg-black/30 transition text-white">
                                         <input {...getInputProps()} />
                                         <div className="bg-white/10 p-4 rounded-full backdrop-blur-sm mb-4">
                                             <Upload className="w-8 h-8" />

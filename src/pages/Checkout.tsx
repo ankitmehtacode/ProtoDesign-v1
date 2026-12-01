@@ -62,6 +62,7 @@ const Checkout = () => {
 
     const subtotal = total;
     const hasPrinter = items.some(item => item.product.category === '3d_printer');
+    const hasAccessory = items.some(item => item.product.category === 'accessory');
     
     // --- 160 IQ Shipping & COD Logic ---
     const hasCodOverride = items.some(item => {
@@ -76,11 +77,13 @@ const Checkout = () => {
 
     /**
      * Strategic Pricing Calculation:
-     * 1. Printers always get FREE shipping (Incentivizes high-ticket sales)
+     * 1. Printers always get FREE shipping (Incentivizes high-ticket sales); so do
+     *    accessories when paid online (same as order.service.js)
      * 2. Standard Items: Online payment = ₹199 | COD = ₹300 (Covers extra courier fees)
      */
     const getShippingCharge = () => {
         if (hasPrinter) return 0;
+        if (selectedGateway !== 'cod' && hasAccessory) return 0;
         return selectedGateway === 'cod' ? 300 : 199;
     };
 
@@ -263,7 +266,7 @@ const Checkout = () => {
             <div className="container mx-auto px-4">
                 <h1 className="text-4xl font-bold mb-8 font-display">Checkout</h1>
 
-                <div className="grid lg:grid-cols-3 gap-8">
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                     <div className="lg:col-span-2 space-y-6">
                         {/* Shipping Address Section */}
                         <Card className="p-6 shadow-sm">
@@ -290,7 +293,7 @@ const Checkout = () => {
                                 )}
                             </div>
 
-                            <div className="grid md:grid-cols-2 gap-6">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                 <div className="space-y-2">
                                     <Label htmlFor="fullName">Receiver's Full Name *</Label>
                                     <Input id="fullName" name="fullName" value={formData.fullName} onChange={handleInputChange} placeholder="E.g. Rahul Sharma" />
@@ -377,7 +380,7 @@ const Checkout = () => {
                                 </div>
                                 <div className="flex justify-between text-sm items-center">
                                     <span className="flex items-center gap-1.5">
-                                        Shipping {hasPrinter && <CheckCircle2 className="w-4 h-4 text-green-300" />}
+                                        Shipping {(hasPrinter || selectedGateway !== 'cod' && hasAccessory) && <CheckCircle2 className="w-4 h-4 text-green-300" />}
                                     </span>
                                     <span className={shipping === 0 ? "text-green-300 font-bold" : "font-medium"}>
                                         {shipping === 0 ? "FREE" : formatINR(shipping)}
@@ -411,7 +414,8 @@ const Checkout = () => {
                                 {loading ? (
                                     <><Loader2 className="w-5 h-5 mr-2 animate-spin" /> Finalizing...</>
                                 ) : (
-                                    `Complete Payment`
+                                    // IMPS and cash on delivery place the order now and are paid later.
+                                    selectedGateway === 'imps' || selectedGateway === 'cod' ? 'Place order' : `Pay ${formatINR(finalTotal)}`
                                 )}
                             </Button>
 

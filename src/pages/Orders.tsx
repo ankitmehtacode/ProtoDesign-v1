@@ -381,7 +381,7 @@ export default function Orders() {
                                             {/* On phones the toggle bar is too narrow for this; show it here instead. */}
                                             {!['cancelled', 'refunded'].includes(order.status) && <WhatsAppUpdatesButton kind="order" id={order.id} className="sm:hidden w-full mb-6" />}
 
-                                            <div className="grid md:grid-cols-2 gap-8 mb-8">
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
                                                 {/* CUSTOMER DETAILS */}
                                                 <div className="space-y-3">
                                                     <h4 className="text-sm font-semibold text-muted-foreground flex items-center gap-2">

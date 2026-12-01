@@ -134,7 +134,7 @@ export function PricingSection({ onPriceChanged }: { onPriceChanged: () => void 
                 </span>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <Kpi label="Printers tracked" value={String(tracked.length)} change={null} hint={`of ${data.products.length}`} />
                 <Kpi label="Waiting for approval" value={String(data.pending.length)} change={null} />
                 <Kpi label="Cheaper elsewhere" value={String(cheaper)} change={null} hint="market is over 1% below us" />
@@ -281,7 +281,7 @@ function PrinterDetail({ p, data, onChanged }: { p: Row; data: Overview; onChang
     }), onChanged);
 
     return (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="space-y-3">
                 <h4 className="text-sm font-semibold">Where to buy</h4>
                 {p.listings.length === 0 && <p className="text-sm text-muted-foreground">No seller linked yet.</p>}

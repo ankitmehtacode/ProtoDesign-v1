@@ -25,7 +25,7 @@ function productPromises(product: Pick<Product, 'category' | 'specifications'>):
     const printer = product.category === '3d_printer';
     const warranty = warrantySpec(product) ?? (printer ? "Manufacturer's warranty" : null);
     return [
-        { icon: Truck, text: printer ? 'Free shipping across India' : '₹199 shipping across India' },
+        { icon: Truck, text: printer ? 'Free shipping across India' : product.category === 'accessory' ? 'Free shipping when you pay online' : '₹199 shipping across India' },
         { icon: Clock, text: isMadeToOrder(product) ? 'Made to order for you' : 'Dispatched in 2–3 business days' },
         ...(warranty ? [{ icon: ShieldCheck, text: warranty }] : []),
         { icon: ReceiptText, text: 'GST invoice' },

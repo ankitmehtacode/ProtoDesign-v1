@@ -39,10 +39,12 @@ const CASH_COLLECTED_STATUSES = ['delivered', 'completed'];
 //    (for invoices); it is not added again. total = subtotal + shipping.
 //    Orders placed before 2026-09-27 had GST added on top instead.
 //  - A cart containing a 3D printer ships free and cannot be paid by COD.
+//  - A cart containing an accessory ships free when paid online; COD is unchanged.
 //  - Otherwise shipping is ONLINE_SHIPPING_PAISE, or COD_SHIPPING_PAISE for COD.
 //  - COD is allowed when the subtotal is under COD_SUBTOTAL_LIMIT_PAISE, or when
 //    any product carries the admin's 'allow_cod_override' specification.
 export const PRINTER_CATEGORY = '3d_printer';
+export const ACCESSORY_CATEGORY = 'accessory';
 export const ONLINE_SHIPPING_PAISE = 19900;
 export const COD_SHIPPING_PAISE = 30000;
 export const COD_SUBTOTAL_LIMIT_PAISE = 99900;
@@ -535,7 +537,7 @@ function shippingPaiseFor({ products, subtotalPaise, gateway }) {
         if (gateway === 'cod') throw httpError(400, 'Cash on delivery is not available for orders containing a 3D printer');
         return 0;
     }
-    if (gateway !== 'cod') return ONLINE_SHIPPING_PAISE;
+    if (gateway !== 'cod') return products.some((p) => p.category === ACCESSORY_CATEGORY) ? 0 : ONLINE_SHIPPING_PAISE;
     if (subtotalPaise >= COD_SUBTOTAL_LIMIT_PAISE && !products.some((p) => allowsCodOverride(p.specifications))) {
         throw httpError(400, 'Cash on delivery is not available for this order total');
     }

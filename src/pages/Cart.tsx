@@ -23,10 +23,11 @@ const Cart = () => {
 
     // --- 160 IQ Shipping Sync Logic ---
     const hasPrinter = items.some(item => item.product.category === '3d_printer');
+    const hasAccessory = items.some(item => item.product.category === 'accessory');
     const subtotal = total;
     const gst = gstIncluded(total);
     // Default to online shipping (₹199) or FREE (₹0) for printers
-    const shipping = hasPrinter ? 0 : 199; 
+    const shipping = hasPrinter || hasAccessory ? 0 : 199;
     const finalTotal = subtotal + shipping;
 
     if (loading) {
@@ -117,7 +118,7 @@ const Cart = () => {
                                     </div>
                                     <div className="flex justify-between text-sm items-center">
                                         <span className="text-muted-foreground flex items-center gap-1.5">
-                                            Shipping {hasPrinter && <CheckCircle2 className="w-4 h-4 text-green-300" />}
+                                            Shipping {(hasPrinter || hasAccessory) && <CheckCircle2 className="w-4 h-4 text-green-300" />}
                                         </span>
                                         <span className={shipping === 0 ? "text-green-300 font-bold" : ""}>
                                             {shipping === 0 ? "FREE" : formatINR(shipping)}
@@ -134,8 +135,10 @@ const Cart = () => {
                                     <span className="text-primary">{formatINR(finalTotal)}</span>
                                 </div>
                                 <Button className="w-full h-12 text-lg shadow-md" onClick={() => navigate('/checkout')}>Proceed to Checkout</Button>
-                                {hasPrinter && (
-                                    <p className="text-[10px] text-center text-green-300 font-medium">Free shipping: your order includes a 3D printer.</p>
+                                {(hasPrinter || hasAccessory) && (
+                                    <p className="text-[10px] text-center text-green-300 font-medium">
+                                        Free shipping: your order includes a {hasPrinter ? '3D printer' : 'printer accessory'}.
+                                    </p>
                                 )}
                                 <Button variant="outline" className="w-full" onClick={() => navigate('/shop')}>Continue Shopping</Button>
                             </CardContent>

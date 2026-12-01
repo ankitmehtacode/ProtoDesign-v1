@@ -289,6 +289,9 @@ function ProductSheet({ product, onClose, onSaved }: { product: AdminProduct | "
                 const kept = new Set(images.filter((i) => !i.file).map((i) => i.id));
                 const removed = (product as AdminProduct).product_images?.filter((i) => !kept.has(i.id)).map((i) => i.id) ?? [];
                 if (removed.length) payload.imagesToDelete = removed;
+                // The stock the form opened with: the server applies only this edit's change,
+                // so orders placed while the form was open keep their reserved units.
+                payload.stock_was = (product as AdminProduct).stock;
                 await apiService.updateProduct((product as AdminProduct).id, payload);
                 toast.success("Product saved");
             }
@@ -313,7 +316,7 @@ function ProductSheet({ product, onClose, onSaved }: { product: AdminProduct | "
                 <form id="product-form" onSubmit={save} className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
                     <Field label="Name"><Input value={form.name} onChange={(e) => set("name", e.target.value)} required /></Field>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <Field label="Price (₹, GST included)"><Input type="number" min="0" step="0.01" value={form.price} onChange={(e) => set("price", e.target.value)} required /></Field>
                         <Field label="M.R.P. (₹, struck through; blank shows none)"><Input type="number" min="0" step="0.01" value={form.compare_at_price} onChange={(e) => set("compare_at_price", e.target.value)} /></Field>
                         <Field label="Stock"><Input type="number" min="0" value={form.stock} onChange={(e) => set("stock", e.target.value)} required /></Field>

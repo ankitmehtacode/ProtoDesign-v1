@@ -38,7 +38,7 @@ export const FibreUpgrade = () => {
             <div aria-hidden className="absolute inset-0 -z-10 opacity-60 [mask-image:radial-gradient(ellipse_80%_70%_at_60%_50%,black,transparent)]">
                 <GhostFibers lineColor="#9fe8c8" glowColor="#2bd18a" brightness={0.8} dpr={1} />
             </div>
-            <div className="container mx-auto grid items-center gap-10 px-4 py-20 md:py-28 lg:grid-cols-2 lg:gap-16">
+            <div className="container mx-auto grid grid-cols-1 items-center gap-10 px-4 py-20 md:py-28 lg:grid-cols-2 lg:gap-16">
                 <div className="relative aspect-[4/3] overflow-hidden rounded-[2rem] lg:aspect-[5/6]">
                     <img
                         data-weave
@@ -64,7 +64,7 @@ export const FibreUpgrade = () => {
                         Short carbon or glass fibres mixed into ABS, PETG, nylon or PPA make parts far stiffer and more dimensionally stable, and can cut weight.
                     </p>
 
-                    <div className="mt-8 grid gap-4 sm:grid-cols-2">
+                    <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
                         {FIBRES.map((f) => {
                             const listed = productsFor(catalogue, f.match);
                             const cheapest = listed[0];
