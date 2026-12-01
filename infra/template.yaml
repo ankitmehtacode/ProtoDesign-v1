@@ -355,6 +355,12 @@ Resources:
           Properties:
             Schedule: cron(31 18 7 11 ? 2026)
             Input: '{"source":"protodesign.festival-rebuild"}'
+        # The Creality Black Friday sale (black-friday-2026) ends with 12 Dec.
+        BlackFridayEndsRebuild:
+          Type: Schedule
+          Properties:
+            Schedule: cron(31 18 12 12 ? 2026)
+            Input: '{"source":"protodesign.festival-rebuild"}'
       FunctionUrlConfig:
         AuthType: NONE
         # No Cors block here on purpose: Express's own `cors` middleware

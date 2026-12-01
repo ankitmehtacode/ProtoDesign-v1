@@ -27,6 +27,32 @@ export const FESTIVAL_REBUILD_EVENT_SOURCE = 'protodesign.festival-rebuild';
 // Replaceable by tests only, so pricing tests do not depend on the live schedule.
 export const schedule = {
     sales: Object.freeze([
+        // WOL3D's Creality Black Friday sale (25 Nov to 12 Dec 2026): the same
+        // sale prices, to the rupee, on the printers WOL3D had in stock on 2 Dec,
+        // read from its public WooCommerce Store API. The struck price is each
+        // product's stored compare_at_price, set to WOL3D's regular price, so
+        // both shops show the same "was" figure. Starts on deploy, ends with 12 Dec.
+        Object.freeze({
+            id: 'black-friday-2026',
+            name: 'Black Friday Sale',
+            category: '3d_printer',
+            headline: 'Black Friday prices on Creality 3D printers, until 12 Dec',
+            short: 'Creality Black Friday',
+            startsAt: '2026-12-02T00:00:00+05:30',
+            endsAt: '2026-12-13T00:00:00+05:30',
+            prices: Object.freeze({
+                '5ecfe231-fb97-466d-8026-97b52cfb211d': 33299, // SPARKX i7 + CFS Nano (WOL3D ₹39,999 -> ₹33,299)
+                'bd5ae4c2-d508-4534-a39b-7b31df89c4a5': 34399, // Ender-3 V4 Combo (₹42,999 -> ₹34,399)
+                '82279cb2-3e74-47c3-8a42-db7337728571': 38999, // SPARKX i7 Combo (₹46,999 -> ₹38,999)
+                'edec599a-2068-418a-9ff5-89a577068354': 39799, // K1C (₹46,799 -> ₹39,799)
+                // Added 2 Dec at WOL3D's regular price and stock, with Creality's official photos.
+                '1673176a-3fe0-40ef-b6ef-a2d85de3cb89': 16559, // Ender-3 V3 SE (₹18,399 -> ₹16,559)
+                '0ef7830b-bc28-4713-beb5-c2d8ed399bca': 29999, // K2 SE (₹39,999 -> ₹29,999)
+                '8ca94eeb-ec0a-4a54-91d2-b014c12b1b62': 38000, // Hi Combo (₹43,999 -> ₹38,000)
+                '8ac90401-6e6f-486b-8bbe-e12554d13ec3': 43199, // K2 SE Combo (₹53,999 -> ₹43,199)
+                'bb9e29c9-af0b-4836-ac9a-b9be525ee9c1': 59999, // K1 Max (₹79,999 -> ₹59,999)
+            }),
+        }),
         // Hydrotech 3D Chennai's Diwali prices (24 Oct to 7 Nov) plus 4%, each
         // rounded up to end in 99. Starts on deploy, ends with 7 Nov.
         Object.freeze({

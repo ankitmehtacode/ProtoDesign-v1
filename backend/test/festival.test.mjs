@@ -98,17 +98,29 @@ describe('fixed-price sale', () => {
 });
 
 describe('live schedule', () => {
-    it('lists real products at whole prices ending in 99, until the end of 7 Nov 2026', () => {
+    it('lists real products at whole rupee prices, each sale ending after it starts', () => {
         for (const sale of LIVE_SALES) {
             assert.ok(Date.parse(sale.startsAt) < Date.parse(sale.endsAt));
             for (const [id, price] of Object.entries(sale.prices ?? {})) {
                 assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-                assert.ok(Number.isInteger(price) && price % 100 === 99, `${id}: ${price}`);
+                assert.ok(Number.isInteger(price) && price > 0, `${id}: ${price}`);
             }
         }
+    });
+
+    it('prices the Pre-Diwali sale to end in 99, until the end of 7 Nov 2026', () => {
         const preDiwali = LIVE_SALES.find((s) => s.id === 'diwali-pre-2026');
+        for (const [id, price] of Object.entries(preDiwali.prices)) assert.ok(price % 100 === 99, `${id}: ${price}`);
         assert.equal(Object.keys(preDiwali.prices).length, 17);
         assert.equal(new Date(preDiwali.endsAt).toISOString(), '2026-11-07T18:30:00.000Z'); // midnight IST after 7 Nov
+    });
+
+    it("matches WOL3D's Creality Black Friday to the rupee, through 12 Dec 2026", () => {
+        const bf = LIVE_SALES.find((s) => s.id === 'black-friday-2026');
+        assert.equal(new Date(bf.endsAt).toISOString(), '2026-12-12T18:30:00.000Z'); // midnight IST after 12 Dec
+        assert.deepEqual(Object.values(bf.prices).sort((a, b) => a - b), [16559, 29999, 33299, 34399, 38000, 38999, 39799, 43199, 59999]);
+        assert.equal(LIVE_SALES.filter((s) => Date.parse(s.startsAt) < Date.parse(bf.endsAt) && Date.parse(bf.startsAt) < Date.parse(s.endsAt)).length, 1,
+            'no other sale overlaps it (activeSale picks the first match)');
     });
 });
 
