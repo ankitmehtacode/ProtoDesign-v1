@@ -152,6 +152,18 @@ describe('createOrder: server-side pricing and stock reservation', () => {
         assert.equal(await stockOf(printer), 4);
     });
 
+    it('ships accessories free when paid online, keeps the COD charge, and still charges other items', async () => {
+        const user = await seedUser();
+        const accessory = await seedProduct({ price: '500.00', category: 'accessory' });
+        const filament = await seedProduct({ price: '100.00', category: 'filament' });
+        const online = await place(user, [[accessory, 1], [filament, 1]]);
+        assert.deepEqual([online.shipping_amount, online.total_amount], ['0.00', '600.00']);
+        const cod = await place(user, [[accessory, 1]], 'cod');
+        assert.deepEqual([cod.shipping_amount, cod.total_amount], ['300.00', '800.00']);
+        const plain = await place(user, [[filament, 1]]);
+        assert.deepEqual([plain.shipping_amount, plain.total_amount], ['199.00', '299.00']);
+    });
+
     it('charges the festival price for printers during a sale, and only for printers', async () => {
         festival.clock.now = () => new Date('2026-10-15T12:00:00+05:30').getTime();
         try {

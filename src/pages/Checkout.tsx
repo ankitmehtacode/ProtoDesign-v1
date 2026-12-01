@@ -62,6 +62,7 @@ const Checkout = () => {
 
     const subtotal = total;
     const hasPrinter = items.some(item => item.product.category === '3d_printer');
+    const hasAccessory = items.some(item => item.product.category === 'accessory');
     
     // --- 160 IQ Shipping & COD Logic ---
     const hasCodOverride = items.some(item => {
@@ -76,11 +77,13 @@ const Checkout = () => {
 
     /**
      * Strategic Pricing Calculation:
-     * 1. Printers always get FREE shipping (Incentivizes high-ticket sales)
+     * 1. Printers always get FREE shipping (Incentivizes high-ticket sales); so do
+     *    accessories when paid online (same as order.service.js)
      * 2. Standard Items: Online payment = ₹199 | COD = ₹300 (Covers extra courier fees)
      */
     const getShippingCharge = () => {
         if (hasPrinter) return 0;
+        if (selectedGateway !== 'cod' && hasAccessory) return 0;
         return selectedGateway === 'cod' ? 300 : 199;
     };
 
@@ -377,7 +380,7 @@ const Checkout = () => {
                                 </div>
                                 <div className="flex justify-between text-sm items-center">
                                     <span className="flex items-center gap-1.5">
-                                        Shipping {hasPrinter && <CheckCircle2 className="w-4 h-4 text-green-300" />}
+                                        Shipping {(hasPrinter || selectedGateway !== 'cod' && hasAccessory) && <CheckCircle2 className="w-4 h-4 text-green-300" />}
                                     </span>
                                     <span className={shipping === 0 ? "text-green-300 font-bold" : "font-medium"}>
                                         {shipping === 0 ? "FREE" : formatINR(shipping)}
