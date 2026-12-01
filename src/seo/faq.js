@@ -81,6 +81,14 @@ const PRICE_BANDS = /** @type {const} */ ([
 const inr = (/** @type {number | string} */ n) => `₹${Math.round(Number(n)).toLocaleString("en-IN")}`;
 
 /**
+ * Resin by its sub-category or Technology spec (mSLA, LCD...), else its name:
+ * "ELEGOO Mars 5 Ultra 3D Printer" never says resin.
+ * @param {{ name: string, sub_category?: string | null, specifications?: unknown }} p
+ */
+export const isResinPrinter = (p) =>
+    /\b(resin|m?sla|lcd|dlp)\b/i.test(`${p.sub_category ?? ""} ${specLookup(p.specifications, ["technology", "print technology"]) ?? ""} ${p.name}`);
+
+/**
  * Questions about 3D printer prices in India, answered from the catalogue as
  * it is, so every name and number is one a customer can buy at. Shown on
  * /printers and in its prerendered HTML and FAQPage data. Empty when there
@@ -105,12 +113,8 @@ export function printerPriceFaq(products) {
         .map(([min, max, label]) => [printers.filter((p) => Number(p.price) >= min && Number(p.price) < max).length, label])
         .filter(([n]) => n > 0)
         .map(([n, label]) => `${n} ${label}`);
-    // Resin by its sub-category or Technology spec (mSLA, LCD...), else its name:
-    // "ELEGOO Mars 5 Ultra 3D Printer" never says resin.
-    const isResin = (/** @type {typeof printers[number]} */ p) =>
-        /\b(resin|m?sla|lcd|dlp)\b/i.test(`${p.sub_category ?? ""} ${specLookup(p.specifications, ["technology", "print technology"]) ?? ""} ${p.name}`);
-    const resin = printers.find(isResin);
-    const fdm = printers.find((p) => !isResin(p));
+    const resin = printers.find(isResinPrinter);
+    const fdm = printers.find((p) => !isResinPrinter(p));
     const budget = printers.filter((p) => Number(p.price) < 30000);
     const onSale = printers.filter((p) => p.festival);
 

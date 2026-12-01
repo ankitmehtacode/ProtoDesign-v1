@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { Faq } from "@/components/Faq";
 import { ContactPage, PrivacyPage, RefundPage, ReturnPage, ShippingPage, TermsPage } from "@/pages/Legal";
-import { CompareHubView, ComparisonView, IndoreView, UseCaseHubView, UseCaseView } from "@/components/GuideViews";
+import { CollectionView, CompareHubView, ComparisonView, IndoreView, UseCaseHubView, UseCaseView } from "@/components/GuideViews";
 
 const PAGES: Record<string, () => ReactElement> = {
     "/terms-and-conditions": () => <TermsPage />,
@@ -34,6 +34,7 @@ export const renderFaq = (route = "/custom", props: Parameters<typeof Faq>[0] = 
 
 /** Guide pages: the views the app renders at /compare and /3d-printing, given the catalogue. */
 export const renderComparison = (...[props]: Parameters<typeof ComparisonView>) => render(props.r.path, <ComparisonView {...props} />);
+export const renderCollection = (...[props]: Parameters<typeof CollectionView>) => render(props.c.path, <CollectionView {...props} />);
 export const renderCompareHub = (...[props]: Parameters<typeof CompareHubView>) => render("/compare", <CompareHubView {...props} />);
 export const renderUseCase = (...[props]: Parameters<typeof UseCaseView>) => render(`/3d-printing/${props.u.slug}`, <UseCaseView {...props} />);
 export const renderUseCaseHub = () => render("/3d-printing", <UseCaseHubView />);

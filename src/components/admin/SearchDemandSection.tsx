@@ -192,7 +192,7 @@ export function SearchDemandSection() {
                             <tbody className="divide-y">
                                 {data.opportunities!.map((o) => (
                                     <tr key={o.query}>
-                                        <Td>{o.query}{o.buying && <span className="ml-2 text-xs text-emerald-300">buying</span>}</Td>
+                                        <Td>{o.query}{o.buying && <>{" "}<span className="text-xs text-emerald-300" title="Buying intent: the search has words like price, buy or best">buying</span></>}</Td>
                                         <Td>
                                             <span className="text-muted-foreground">
                                                 {o.kind === "close_to_top" ? "Close to the top: strengthen " : "Seen but skipped: rewrite the title and description of "}

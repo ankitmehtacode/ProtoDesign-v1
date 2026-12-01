@@ -7,6 +7,7 @@ import type { Product } from '@/components/shop/product';
 import { printerPriceFaq } from '@/seo/faq.js';
 import { PRINTER_CATEGORY } from '@/seo/site.js';
 import { resolveComparisons } from '@/seo/guides.js';
+import { collectionLabel, resolveCollections } from '@/seo/collections.js';
 
 interface CategoryPageProps {
     category: string;
@@ -39,6 +40,26 @@ function PrinterComparisons({ products }: { products: Product[] }) {
     );
 }
 
+/** Brand and budget pages /printers links to, the same lists its prerendered HTML carries. */
+function PrinterCollections({ products }: { products: Product[] }) {
+    const collections = resolveCollections(products);
+    return (
+        <>
+            {([['brand', 'Shop 3D printers by brand'], ['budget', 'Shop 3D printers by budget']] as const).map(([kind, heading]) => {
+                const list = collections.filter((c) => c.kind === kind);
+                return list.length > 0 && (
+                    <section key={kind} className="mx-auto mt-12 max-w-3xl">
+                        <h2 className="text-xl font-bold">{heading}</h2>
+                        <ul className="mt-3 space-y-1 text-sm">
+                            {list.map((c) => <li key={c.path}><Link className="hover:text-primary" to={c.path}>{collectionLabel(c)}</Link> <span className="text-muted-foreground">({c.inStock.length} in stock)</span></li>)}
+                        </ul>
+                    </section>
+                );
+            })}
+        </>
+    );
+}
+
 const CategoryPage = ({ category, eyebrow, title, subtitle, subCategories }: CategoryPageProps) => {
     const interest = INTEREST_FOR_CATEGORY[category];
     return (
@@ -52,6 +73,7 @@ const CategoryPage = ({ category, eyebrow, title, subtitle, subCategories }: Cat
                 footer={category === PRINTER_CATEGORY
                     ? (products) => <>
                         <Faq items={printerPriceFaq(products)} heading="3D printer prices in India: common questions" />
+                        <PrinterCollections products={products} />
                         <PrinterComparisons products={products} />
                     </>
                     : undefined}
