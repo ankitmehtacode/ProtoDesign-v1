@@ -89,6 +89,8 @@ export interface AdminOrder {
     /** 'upi', 'net_banking', 'debit_card', 'credit_card' or 'cod'; null before 2026-10-22. */
     payment_method?: string | null;
     payment_status?: string | null;
+    /** The IMPS reference (UTR) the customer entered after paying; look it up in the bank statement. */
+    payment_reference?: string | null;
 }
 
 // --- Statuses ------------------------------------------------------------------

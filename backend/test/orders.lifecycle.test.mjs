@@ -1089,6 +1089,62 @@ describe('bank transfer (IMPS): no fee, paid when an admin sees the money', () =
         assert.equal((await orderRow(held)).status, 'cancelled');
     }));
 
+    describe('payment reference (UTR)', () => {
+        const ref = (user, orderId, reference) => call('POST', `/api/orders/${orderId}/payment-reference`, { token: tokenFor(user), body: { reference } });
+        const placed = async (user, stock = 3) => (await post(user, await seedProduct({ stock }))).body.orderId;
+
+        it('stores it tidied up, lets the owner fix a typo, and shows it to them and to admins', () => withDetails(async () => {
+            const [user, admin] = [await seedUser(), await seedUser({ admin: true })];
+            const id = await placed(user);
+            assert.equal((await ref(user, id, ' 4123 5678-90ab ')).body.reference, '4123567890AB');
+            assert.equal((await orderRow(id)).payment_reference, '4123567890AB');
+            assert.equal((await ref(user, id, 'CORRECT123456')).status, 200);
+            const mine = (await call('GET', '/api/orders', { token: tokenFor(user) })).body.data.find((o) => o.id === id);
+            assert.equal(mine.payment_reference, 'CORRECT123456');
+            const seen = (await call('GET', '/api/orders/admin/all', { token: tokenFor(admin) })).body.data.find((o) => o.id === id);
+            assert.equal(seen.payment_reference, 'CORRECT123456');
+        }));
+
+        it('refuses a malformed reference, someone else\'s order, and a non-bank-transfer order', () => withDetails(async () => {
+            const [user, other] = [await seedUser(), await seedUser()];
+            const id = await placed(user);
+            for (const bad of ['', '123', 'has/slash/123456', 'x'.repeat(40), null]) assert.equal((await ref(user, id, bad)).status, 400, String(bad));
+            assert.equal((await ref(other, id, 'ABC123456789')).status, 404);
+            assert.equal((await ref(user, 'not-a-uuid', 'ABC123456789')).status, 404);
+            const phonepe = await place(user, [[await seedProduct({ stock: 2 }), 1]]);
+            assert.equal((await ref(user, phonepe.id, 'ABC123456789')).status, 404);
+            assert.equal((await orderRow(id)).payment_reference, null);
+        }));
+
+        it('will not let one reference back two orders', () => withDetails(async () => {
+            const user = await seedUser();
+            const [a, b] = [await placed(user), await placed(user)];
+            assert.equal((await ref(user, a, 'SAME12345678')).status, 200);
+            assert.equal((await ref(user, b, 'same 1234 5678')).status, 409);
+            assert.equal((await orderRow(b)).payment_reference, null);
+            assert.equal((await ref(user, a, 'SAME12345678')).status, 200, 'the same order may repeat it');
+        }));
+
+        it('is refused once the order is paid or cancelled', () => withDetails(async () => {
+            const [user, admin] = [await seedUser(), await seedUser({ admin: true })];
+            const [paid, cancelled] = [await placed(user), await placed(user)];
+            await call('PUT', `/api/orders/${paid}`, { token: tokenFor(admin), body: { status: 'processing' } });
+            await call('POST', `/api/orders/${cancelled}/cancel`, { token: tokenFor(user) });
+            assert.equal((await ref(user, paid, 'LATE12345678')).status, 404);
+            assert.equal((await ref(user, cancelled, 'LATE87654321')).status, 404);
+        }));
+
+        it('keeps the stock held for an order whose customer says they paid', () => withDetails(async () => {
+            const [first, second] = [await seedUser(), await seedUser()];
+            const product = await seedProduct({ stock: 1 });
+            const held = (await post(first, product)).body.orderId;
+            await ref(first, held, 'CLAIMED12345');
+            await backdate(held, 100 * 60);
+            assert.equal((await post(second, product)).status, 409);
+            assert.equal((await orderRow(held)).status, 'pending');
+        }));
+    });
+
     it('never releases a bank-transfer order that was confirmed as paid', () => withDetails(async () => {
         const [first, second, admin] = [await seedUser(), await seedUser(), await seedUser({ admin: true })];
         const product = await seedProduct({ stock: 1 });

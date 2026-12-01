@@ -327,6 +327,14 @@ class ApiService {
         });
     }
 
+    /** The customer's IMPS reference (UTR) for an unpaid bank-transfer order. */
+    async submitPaymentReference(orderId: string, reference: string) {
+        return this.request(`/orders/${orderId}/payment-reference`, {
+            method: "POST",
+            body: JSON.stringify({ reference }),
+        });
+    }
+
     async cancelOrder(orderId: string) {
         return this.request(`/orders/${orderId}/cancel`, { method: "POST" });
     }
