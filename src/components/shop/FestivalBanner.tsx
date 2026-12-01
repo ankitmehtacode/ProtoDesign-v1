@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { saleDay, serverNow, useCountdown, useFestival } from '@/hooks/use-festival';
-import { festivalArt } from './festival-art';
+import { festivalArt, festivalPoster, type FestivalPoster } from './festival-art';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 // The last day of a sale whose end is exclusive midnight.
@@ -28,6 +28,8 @@ export function FestivalBanner({ showShopLink }: { showShopLink?: boolean }) {
         && next.percent_off < sale.percent_off
         && Date.parse(next.starts_at) > serverNow();
     const art = festivalArt(sale.id);
+    const poster = festivalPoster(sale.id);
+    if (poster) return <PosterBanner poster={poster} name={sale.name} endsAt={sale.ends_at} left={left} />;
 
     return (
         <section
@@ -84,6 +86,55 @@ export function FestivalBanner({ showShopLink }: { showShopLink?: boolean }) {
                     <Unit value={pad(left.m)} label="min" />
                     <Unit value={pad(left.s)} label="sec" />
                 </p>
+            </div>
+        </section>
+    );
+}
+
+/**
+ * A sale with a finished poster: the artwork whole (it carries its own words),
+ * beside the real deadline and a live countdown from the same schedule as the
+ * prices. Phones stack them; the poster is the link into the sale.
+ */
+function PosterBanner({ poster, name, endsAt, left }: { poster: FestivalPoster; name: string; endsAt: string; left: { d: number; h: number; m: number; s: number } }) {
+    return (
+        <section
+            aria-label={name}
+            className="relative mb-3 mt-6 grid grid-cols-1 overflow-hidden rounded-2xl bg-[hsl(160_30%_7%)] text-white shadow-[0_18px_50px_-24px_hsl(42_96%_40%/0.45)] ring-1 ring-[hsl(var(--festive-on-dark)/0.3)] md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]"
+        >
+            <Link to={poster.href} className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[hsl(var(--festive-on-dark))]">
+                <img
+                    src={poster.src}
+                    srcSet={`${poster.srcSmall} 640w, ${poster.src} 1200w`}
+                    sizes="(min-width: 768px) 55vw, 100vw"
+                    width={poster.width}
+                    height={poster.height}
+                    alt={poster.alt}
+                    decoding="async"
+                    className="block h-auto w-full"
+                />
+            </Link>
+            <div className="flex flex-col justify-center gap-5 px-5 py-6 md:px-8">
+                <div>
+                    <p className={`font-mono text-[11px] font-semibold uppercase tracking-[0.24em] ${GOLD}`}>{name}</p>
+                    <p className="mt-2 text-sm text-white/75 md:text-base">
+                        Sale prices apply automatically at checkout, GST included, with free shipping. Ends {lastDay(endsAt)}; prices return to normal after that.
+                    </p>
+                </div>
+                <p className="flex items-stretch gap-2 font-display tabular-nums" aria-live="off">
+                    <span className="sr-only">Ends in </span>
+                    {left.d > 0 && <Unit value={String(left.d)} label="days" />}
+                    <Unit value={pad(left.h)} label="hrs" />
+                    <Unit value={pad(left.m)} label="min" />
+                    <Unit value={pad(left.s)} label="sec" />
+                </p>
+                <Link
+                    to={poster.href}
+                    className={`group inline-flex items-center gap-1.5 text-sm font-semibold underline-offset-4 hover:underline ${GOLD}`}
+                >
+                    {poster.cta}
+                    <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                </Link>
             </div>
         </section>
     );
