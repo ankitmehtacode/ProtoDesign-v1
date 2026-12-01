@@ -222,12 +222,21 @@ const Checkout = () => {
             }));
 
             const response = await apiService.createOrder(orderItems, formData,
-                selectedGateway === 'cod' ? 'cod' : 'phonepe', subtotal, selectedGateway === 'cod' ? undefined : selectedGateway);
+                selectedGateway === 'cod' ? 'cod' : selectedGateway === 'imps' ? 'bank_transfer' : 'phonepe', subtotal,
+                selectedGateway === 'cod' || selectedGateway === 'imps' ? undefined : selectedGateway);
 
             if (response && response.redirectUrl) {
                 toast.loading('Redirecting to Payment Gateway...');
                 await clearCart();
                 window.location.href = response.redirectUrl;
+                return;
+            }
+
+            if (response?.bankTransfer) {
+                // The account details are on the order, on the page they land on.
+                toast.success('Order reserved. Pay by IMPS using the details below.');
+                await clearCart();
+                navigate('/orders');
                 return;
             }
 
@@ -377,7 +386,7 @@ const Checkout = () => {
                                 {selectedGateway !== 'cod' && (
                                     <div className="flex justify-between text-sm">
                                         <span>
-                                            Convenience fee {fee > 0 ? `(${selectedGateway === 'credit_card' ? 'credit' : 'debit'} card, ${feePercent(selectedGateway)})` : `(${selectedGateway === 'net_banking' ? 'net banking' : 'UPI'})`}
+                                            Convenience fee ({{ upi: 'UPI', net_banking: 'net banking', debit_card: 'debit card', credit_card: 'credit card', imps: 'IMPS' }[selectedGateway]}{fee > 0 ? `, ${feePercent(selectedGateway)}` : ''})
                                         </span>
                                         <span className={fee === 0 ? "text-green-300 font-bold" : "font-medium"}>{fee === 0 ? "₹0" : formatINR(fee)}</span>
                                     </div>

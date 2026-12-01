@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-    AdminOrder, OPEN, ORDER_STATUSES, customerName, downloadCsv, formatDate, money, relativeTime, shortId, statusMeta,
+    AdminOrder, CONFIRMED, OPEN, ORDER_STATUSES, customerName, downloadCsv, formatDate, money, relativeTime, shortId, statusMeta,
 } from "./model";
 import { Empty, FilterPills, PageHeader, StatusBadge } from "./ui";
 
@@ -205,7 +205,7 @@ export function OrdersSection({ orders, initialFilter, onChanged }: {
     );
 }
 
-const PAYMENT_LABELS: Record<string, string> = { upi: "UPI", net_banking: "Net banking", debit_card: "Debit card", credit_card: "Credit card", cod: "Cash on delivery" };
+const PAYMENT_LABELS: Record<string, string> = { upi: "UPI", net_banking: "Net banking", debit_card: "Debit card", credit_card: "Credit card", imps: "IMPS bank transfer", cod: "Cash on delivery" };
 
 function OrderSheet({ order, onClose, onChanged }: { order: AdminOrder | null; onClose: () => void; onChanged: (id: string, status: string) => void }) {
     const [saving, setSaving] = useState(false);
@@ -214,6 +214,8 @@ function OrderSheet({ order, onClose, onChanged }: { order: AdminOrder | null; o
     const setStatus = async (next: string) => {
         if (!order || next === order.status) return;
         if (next === "cancelled" && !window.confirm("Cancel this order? The customer will see it as cancelled.")) return;
+        if (order.payment_gateway === "bank_transfer" && order.payment_status !== "paid" && CONFIRMED.has(next)
+            && !window.confirm(`Mark this order PAID? Do it only after ₹${money(order.total_amount).toLocaleString("en-IN")} from this customer is in the bank account (remarks ${shortId(order.id)}).`)) return;
         let restock = false;
         if (next === "refunded") {
             if (!window.confirm(

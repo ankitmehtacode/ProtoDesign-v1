@@ -3,6 +3,7 @@ import { phonePeService } from './phonepe.service.js';
 import { notifyOrder } from './whatsapp.service.js';
 import { alertNewOrder, alertPaymentFailed, alertStaleHoldsReleased, notifyAdmin } from './telegram.service.js';
 import { clock, festivalPrice } from './festival.js';
+import { bankTransferDetails } from './bank-transfer.js';
 
 /**
  * Order lifecycle: creation, payment settlement, cancellation, refunds.
@@ -25,6 +26,7 @@ import { clock, festivalPrice } from './festival.js';
 
 export const PENDING_STATUSES = ['pending', 'pending_payment'];
 export const CANCELLABLE_STATUSES = [...PENDING_STATUSES, 'processing'];
+export const CONFIRMED_STATUSES = ['processing', 'shipped', 'delivered', 'completed'];
 export const REFUNDABLE_STATUSES = ['processing', 'shipped', 'delivered', 'completed', 'cancelled'];
 // Cash on delivery is collected on delivery; before that there is nothing to refund.
 const CASH_COLLECTED_STATUSES = ['delivered', 'completed'];
@@ -49,19 +51,24 @@ export const GST_RATE = 0.18;
 /** GST contained in a GST-inclusive amount, in paise. */
 export const gstIncludedPaise = (grossPaise) => grossPaise - Math.round(grossPaise / (1 + GST_RATE));
 
-const ALLOWED_GATEWAYS = ['phonepe', 'cod'];
+// 'bank_transfer' is paid by IMPS straight to our account: no gateway, no fee,
+// and nothing confirms it but an admin seeing the money (routes: PUT /:id).
+const ALLOWED_GATEWAYS = ['phonepe', 'cod', 'bank_transfer'];
 
 // How an online (PhonePe) order is paid, and its convenience fee in basis
 // points of items + shipping, rounded to whole rupees. UPI (any app or QR)
-// and net banking are free; net banking is also the free way to pay above
-// the banks' UPI limits. src/lib/payment-fees.ts shows the same rates at
+// is free (customers cannot be surcharged on UPI); net banking is the cheap
+// way to pay above the banks' UPI limits. src/lib/payment-fees.ts shows the same rates at
 // checkout, and PhonePe is told to offer only the chosen method.
-export const PAYMENT_FEE_BPS = Object.freeze({ upi: 0, net_banking: 0, debit_card: 150, credit_card: 350 });
+export const PAYMENT_FEE_BPS = Object.freeze({ upi: 0, net_banking: 50, debit_card: 150, credit_card: 350 });
 export const convenienceFeePaise = (basePaise, method) =>
     Math.round((basePaise * (PAYMENT_FEE_BPS[method] ?? 0)) / 1_000_000) * 100;
 const MAX_LINE_ITEMS = 50;
 const MAX_QUANTITY = 1000;
 
+// An unpaid bank-transfer order keeps its stock this long. There is no gateway
+// to ask, so past this it is released the moment someone else needs the stock.
+const BANK_TRANSFER_HOLD_HOURS = 72;
 // A pending PhonePe order older than this is presumed abandoned, and its stock
 // hold is eligible for release once PhonePe confirms it was not paid.
 const STALE_HOLD_MINUTES = 15;
@@ -366,6 +373,20 @@ export async function releaseStaleHolds(productIds) {
     for (const { id } of stale) {
         if (await reconcilePendingOrder(id, { announce: false }) === 'cancelled') released.push(id);
     }
+    const unpaid = await db.any(
+        `SELECT DISTINCT o.id
+           FROM orders o JOIN order_items oi ON oi.order_id = o.id
+          WHERE oi.product_id IN ($1:csv)
+            AND o.status = ANY($2)
+            AND o.payment_status IS DISTINCT FROM 'paid'
+            AND LOWER(o.payment_gateway) = 'bank_transfer'
+            AND o.created_at < NOW() - make_interval(hours => $3)
+          LIMIT 20`,
+        [productIds, PENDING_STATUSES, BANK_TRANSFER_HOLD_HOURS]
+    );
+    for (const { id } of unpaid) {
+        if (await cancelOrder(id, { from: PENDING_STATUSES, paymentStatus: 'failed' })) released.push(id);
+    }
     if (released.length) {
         logEvent('stale_holds_released', { released: released.length });
         // Together rather than one by one inside the loop, so a slow channel
@@ -549,8 +570,9 @@ export async function createOrder({ userId, items, shippingAddress, paymentGatew
     const gateway = String(paymentGateway || 'phonepe').toLowerCase();
     if (!ALLOWED_GATEWAYS.includes(gateway)) throw httpError(400, 'Unsupported payment gateway');
     // A checkout loaded before payment methods existed sends none: UPI, the free one.
-    const method = gateway === 'cod' ? 'cod' : String(paymentMethod || 'upi').toLowerCase();
-    if (gateway !== 'cod' && !Object.hasOwn(PAYMENT_FEE_BPS, method)) throw httpError(400, 'Unsupported payment method');
+    const method = gateway === 'cod' ? 'cod' : gateway === 'bank_transfer' ? 'imps' : String(paymentMethod || 'upi').toLowerCase();
+    if (gateway === 'phonepe' && !Object.hasOwn(PAYMENT_FEE_BPS, method)) throw httpError(400, 'Unsupported payment method');
+    if (gateway === 'bank_transfer' && !bankTransferDetails()) throw httpError(400, 'Bank transfer is not available right now');
 
     let expectedSubtotalPaise = null;
     if (expectedSubtotal != null) {

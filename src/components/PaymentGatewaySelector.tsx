@@ -38,7 +38,13 @@ export const PaymentGatewaySelector = ({ amount, onSelect, selected, showCOD = t
         {
             id: 'net_banking',
             name: 'Net banking',
-            description: 'Pay from your bank account, with no limit on the amount. No convenience fee.',
+            description: `Pay from your bank account, with no limit on the amount. ${cardFee('net_banking')}`,
+            icon: <Landmark className="w-6 h-6 text-green-300" />,
+        },
+        {
+            id: 'imps',
+            name: 'IMPS bank transfer',
+            description: 'Send the amount from any bank app, any time, to our account. No fee. You get our account details after you place the order, and we start on it once we see the money.',
             tag: 'No fee',
             icon: <Landmark className="w-6 h-6 text-green-300" />,
         },
@@ -70,7 +76,7 @@ export const PaymentGatewaySelector = ({ amount, onSelect, selected, showCOD = t
                 <h3 className="text-xl font-bold flex items-center justify-center gap-2">
                     <ShieldCheck className="text-primary w-5 h-5" /> Select Payment Method
                 </h3>
-                <p className="text-muted-foreground mt-1 text-sm">UPI and net banking have no convenience fee. Cards add a small fee, shown before you pay.</p>
+                <p className="text-muted-foreground mt-1 text-sm">UPI and IMPS have no convenience fee. Net banking and cards add a small fee, shown in rupees before you pay.</p>
             </div>
 
             <RadioGroup value={selected} onValueChange={(v) => onSelect(v as PaymentChoice)}>

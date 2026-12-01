@@ -216,6 +216,12 @@ Parameters:
     AllowedValues: [ENABLED, DISABLED]
   # 'false' = dry run: the job only QUEUES proposed prices for an admin to approve.
   # 'true' = products whose rule is 'auto' are repriced by the job itself.
+  # Where customers send an IMPS / bank transfer: HOLDER|BANK|ACCOUNT|IFSC, with
+  # underscores for spaces. Empty switches the IMPS option off. Not committed:
+  # the repo is public.
+  BankTransferDetails:
+    Type: String
+    Default: ''
   PriceSyncAutoApply:
     Type: String
     Default: 'false'
@@ -399,6 +405,7 @@ Resources:
           TELEGRAM_ADMIN_CHAT_IDS: !Ref TelegramAdminChatIds
           VERCEL_DEPLOY_HOOK_URL: !Ref VercelDeployHookUrl
           PRICE_SYNC_AUTO_APPLY: !Ref PriceSyncAutoApply
+          BANK_TRANSFER_DETAILS: !Ref BankTransferDetails
           GSC_SITE_URL: !Ref SearchConsoleSiteUrl
           GSC_KEY_PARAMETER: !Ref SearchConsoleKeyParameter
           ADS_FEED_SECRET: !Ref AdsFeedSecret
