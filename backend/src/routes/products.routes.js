@@ -392,6 +392,13 @@ const sanitizeMediaUrls = (value, { max }) => {
     return list;
 };
 
+// Units on hand: a whole number in a sane range, or null (refused). Blank is 0.
+const parseStock = (value) => {
+    if (value === undefined || value === null || value === '') return 0;
+    const n = Number(value);
+    return Number.isInteger(n) && n >= 0 && n <= 1_000_000 ? n : null;
+};
+
 // Blank means "no sub-category" and is stored as NULL, the column default.
 const parseSubCategory = (value) => {
     if (value == null) return null;
@@ -436,6 +443,8 @@ router.post('/', authMiddleware, isAdmin, async (req, res, next) => {
             return res.status(400).json({ error: 'Product name is required' });
         }
 
+        const newStock = parseStock(stock);
+        if (newStock === null) return res.status(400).json({ error: 'Stock must be a whole number from 0 to 1,000,000' });
         const imageUrls = sanitizeMediaUrls(images, { max: 10 });
         const [video] = sanitizeMediaUrls(videoUrl, { max: 1 });
         const subCategory = parseSubCategory(sub_category);
@@ -444,7 +453,7 @@ router.post('/', authMiddleware, isAdmin, async (req, res, next) => {
         const product = await db.one(
             `INSERT INTO products (name, slug, description, short_description, price, category, sub_category, stock, specifications, video_url, is_archived, compare_at_price)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
-            [name, generateUniqueSlug(name), description, short_description, price, category, subCategory, stock, specifications,
+            [name, generateUniqueSlug(name), description, short_description, price, category, subCategory, newStock, specifications,
              video || null, is_archived === true || is_archived === 'true', compareAtPrice]
         );
 
@@ -481,8 +490,17 @@ router.put('/:id', authMiddleware, isAdmin, async (req, res, next) => {
     try {
         if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Product not found' });
 
-        const { name, description, short_description, price, category, sub_category, stock,
+        const { name, description, short_description, price, category, sub_category, stock, stock_was,
                 specifications, imagesToDelete, is_archived, images, videoUrl, deleteVideo, compare_at_price } = req.body || {};
+
+        const newStock = parseStock(stock);
+        if (newStock === null) return res.status(400).json({ error: 'Stock must be a whole number from 0 to 1,000,000' });
+        // What the editor showed when it opened. Present: the save applies only the
+        // admin's change to the live count, so units reserved by orders placed
+        // while the form was open stay reserved (an absolute write handed them
+        // back and let the last unit sell twice). Absent (older clients): absolute.
+        const stockWas = stock_was === undefined || stock_was === null || stock_was === '' ? undefined : parseStock(stock_was);
+        if (stockWas === null) return res.status(400).json({ error: 'stock_was must be a whole number from 0 to 1,000,000' });
 
         // A multipart body parses to {} here, so this is also what an outdated
         // client that still posts raw files would hit.
@@ -517,11 +535,12 @@ router.put('/:id', authMiddleware, isAdmin, async (req, res, next) => {
         await db.tx(async (t) => {
             await t.none(
                 `UPDATE products
-                 SET name=$1, description=$2, short_description=$3, price=$4, category=$5, sub_category=$6, stock=$7,
+                 SET name=$1, description=$2, short_description=$3, price=$4, category=$5, sub_category=$6,
+                     stock = CASE WHEN $12::int IS NULL THEN $7::int ELSE GREATEST(0, COALESCE(stock, 0) + ($7::int - $12::int)) END,
                      specifications=$8, is_archived=$9, slug=$10, updated_at=NOW()
                  WHERE id=$11`,
-                [name, description, short_description, price, category, subCategory, stock, specifications,
-                 is_archived === true || is_archived === 'true', slug, req.params.id]
+                [name, description, short_description, price, category, subCategory, newStock, specifications,
+                 is_archived === true || is_archived === 'true', slug, req.params.id, stockWas ?? null]
             );
 
             if (compareAtPrice !== undefined) {

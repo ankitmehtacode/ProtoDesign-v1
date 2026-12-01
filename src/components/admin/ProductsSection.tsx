@@ -289,6 +289,9 @@ function ProductSheet({ product, onClose, onSaved }: { product: AdminProduct | "
                 const kept = new Set(images.filter((i) => !i.file).map((i) => i.id));
                 const removed = (product as AdminProduct).product_images?.filter((i) => !kept.has(i.id)).map((i) => i.id) ?? [];
                 if (removed.length) payload.imagesToDelete = removed;
+                // The stock the form opened with: the server applies only this edit's change,
+                // so orders placed while the form was open keep their reserved units.
+                payload.stock_was = (product as AdminProduct).stock;
                 await apiService.updateProduct((product as AdminProduct).id, payload);
                 toast.success("Product saved");
             }
