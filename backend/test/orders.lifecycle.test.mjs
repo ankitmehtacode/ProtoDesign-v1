@@ -1250,6 +1250,49 @@ describe('bank transfer (IMPS): no fee, paid when an admin sees the money', () =
         }));
     });
 
+    it('only a fulfilment status confirms payment; going back to pending does not', () => withDetails(async () => {
+        const [user, admin] = [await seedUser(), await seedUser({ admin: true })];
+        const id = (await post(user, await seedProduct({ stock: 2 }))).body.orderId;
+        const put = (status) => call('PUT', `/api/orders/${id}`, { token: tokenFor(admin), body: { status } });
+        assert.equal((await put('pending_payment')).status, 200);
+        assert.equal((await orderRow(id)).payment_status, 'pending');
+        assert.equal((await put('processing')).status, 200);
+        assert.equal((await orderRow(id)).payment_status, 'paid');
+        assert.equal((await put('pending')).status, 200, 'an admin correcting the status');
+        assert.equal((await orderRow(id)).payment_status, 'paid', 'money received stays recorded');
+    }));
+
+    it('lets the customer cancel an unpaid order, UTR sent or not, and returns the stock', () => withDetails(async () => {
+        const user = await seedUser();
+        const product = await seedProduct({ stock: 2 });
+        const [plain, claimed] = [(await post(user, product)).body.orderId, (await post(user, product)).body.orderId];
+        await call('POST', `/api/orders/${claimed}/payment-reference`, { token: tokenFor(user), body: { reference: 'UTR123456789' } });
+        assert.equal(await stockOf(product), 0);
+        for (const id of [plain, claimed]) assert.equal((await call('POST', `/api/orders/${id}/cancel`, { token: tokenFor(user) })).status, 200);
+        assert.equal(await stockOf(product), 2);
+    }));
+
+    it('refunds a paid IMPS order the admin then cancels', () => withDetails(async () => {
+        const [user, admin] = [await seedUser(), await seedUser({ admin: true })];
+        const product = await seedProduct({ stock: 2 });
+        const id = (await post(user, product)).body.orderId;
+        const put = (status) => call('PUT', `/api/orders/${id}`, { token: tokenFor(admin), body: { status } });
+        await put('processing');
+        assert.equal((await put('cancelled')).status, 200);
+        assert.equal(await stockOf(product), 2, 'stock back when the order never left');
+        assert.equal((await put('refunded')).status, 200, 'the money received is paid back');
+        assert.equal((await orderRow(id)).status, 'refunded');
+    }));
+
+    it('takes a printer by IMPS: free shipping, no fee, no cash-on-delivery rule', () => withDetails(async () => {
+        const user = await seedUser();
+        const printer = await seedProduct({ stock: 1, price: '99999.00', category: '3d_printer' });
+        const res = await post(user, printer);
+        assert.equal(res.status, 201);
+        const row = await orderRow(res.body.orderId);
+        assert.deepEqual([row.shipping_amount, row.convenience_fee, row.total_amount], ['0.00', '0.00', '99999.00']);
+    }));
+
     it('never releases a bank-transfer order that was confirmed as paid', () => withDetails(async () => {
         const [first, second, admin] = [await seedUser(), await seedUser(), await seedUser({ admin: true })];
         const product = await seedProduct({ stock: 1 });
