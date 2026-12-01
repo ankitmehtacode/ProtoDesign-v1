@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiService } from "@/services/api.service";
@@ -12,6 +12,7 @@ import { QuotesSection } from "@/components/admin/QuotesSection";
 import { LeadsSection } from "@/components/admin/LeadsSection";
 import { SearchDemandSection } from "@/components/admin/SearchDemandSection";
 import { ProductsSection } from "@/components/admin/ProductsSection";
+import { PricingSection } from "@/components/admin/PricingSection";
 import { PageHeader } from "@/components/admin/ui";
 import { AdminOrder, AdminProduct, AdminQuote, AdminSection, SECTIONS, TO_FULFIL, stockState } from "@/components/admin/model";
 
@@ -39,6 +40,14 @@ export default function AdminDashboard() {
     const [orders, setOrders] = useState<AdminOrder[]>([]);
     const [quotes, setQuotes] = useState<AdminQuote[]>([]);
     const [products, setProducts] = useState<AdminProduct[]>([]);
+    // Shares its cache with the Pricing section; only feeds the sidebar badge here.
+    const pricing = useQuery({
+        queryKey: ["pricing"],
+        queryFn: () => apiService.request("/pricing/overview") as Promise<{ pending: unknown[] }>,
+        enabled: allowed,
+        retry: false,
+    });
+    const pendingPrices = pricing.data?.pending.length ?? 0;
 
     const load = useCallback(async () => {
         setRefreshing(true);
@@ -47,6 +56,7 @@ export default function AdminDashboard() {
         void queryClient.invalidateQueries({ queryKey: ["search-demand"] });
         void queryClient.invalidateQueries({ queryKey: ["leads-reorders"] });
         void queryClient.invalidateQueries({ queryKey: ["leads-ads"] });
+        void queryClient.invalidateQueries({ queryKey: ["pricing"] });
         try {
             const [o, q, p] = await Promise.all([
                 apiService.getAdminOrders(),
@@ -99,6 +109,7 @@ export default function AdminDashboard() {
     if (!allowed) return null;
 
     const badges = {
+        pricing: pendingPrices,
         orders: orders.filter((o) => TO_FULFIL.has(o.status)).length,
         quotes: quotes.filter((q) => q.status === "pending").length,
         products: products.filter((p) => ["out", "low"].includes(stockState(p))).length,
@@ -126,6 +137,7 @@ export default function AdminDashboard() {
             {section === "leads" && <LeadsSection key={filter} initialFilter={filter} />}
             {section === "search" && <SearchDemandSection />}
             {section === "products" && <ProductsSection key={filter} products={products} initialFilter={filter} onChanged={load} />}
+            {section === "pricing" && <PricingSection onPriceChanged={load} />}
             {section === "whatsapp" && (
                 <>
                     <PageHeader title="WhatsApp" description="Order and quote updates sent to customers on WhatsApp." />

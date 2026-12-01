@@ -21,6 +21,8 @@ import { alertsRouter, toolsRouter } from './src/routes/tools.routes.js';
 import { WORKER_EVENT_SOURCE } from './src/services/whatsapp.service.js';
 import { runWorker } from './src/services/whatsapp.worker.js';
 import { CATALOG_SYNC_EVENT_SOURCE, runCatalogSync } from './src/services/catalog.sync.js';
+import { PRICE_SYNC_EVENT_SOURCE, runPriceSync } from './src/services/price.sync.js';
+import pricingRoutes from './src/routes/pricing.routes.js';
 import { FESTIVAL_REBUILD_EVENT_SOURCE, festivalStatus } from './src/services/festival.js';
 import { requestSiteRebuild } from './src/services/site.rebuild.js';
 import { MAINTENANCE_EVENT_SOURCE, runLeadMaintenance } from './src/services/leads.service.js';
@@ -156,6 +158,7 @@ app.get('/api/festival', (req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productsRoutes);
+app.use('/api/pricing', pricingRoutes);
 app.use('/api/orders', ordersRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/quotes', quotesRoutes);
@@ -197,6 +200,10 @@ export const handler = async (event: any, context: any) => {
     }
     if (event?.source === CATALOG_SYNC_EVENT_SOURCE) {
         return runCatalogSync({ remainingMs: () => context.getRemainingTimeInMillis() });
+    }
+    // Hourly: read the stalest trusted-source listings and reprice printers (price.sync.js).
+    if (event?.source === PRICE_SYNC_EVENT_SOURCE) {
+        return runPriceSync({ remainingMs: () => context.getRemainingTimeInMillis() });
     }
     // A sale starting or ending changes every printer's price; prerendered pages
     // must follow or Merchant Center sees them disagree with the feed.

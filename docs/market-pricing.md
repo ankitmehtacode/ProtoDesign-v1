@@ -1,0 +1,73 @@
+# Market-linked printer pricing
+
+Printer prices follow the cheapest **in-stock** price at trusted sellers, and the
+admin panel (Admin → Pricing) shows, for every price, where to buy it.
+
+Code: `backend/src/services/pricing/{sources,engine}.js`, `backend/src/services/price.sync.js`,
+`backend/src/routes/pricing.routes.js`, `src/components/admin/PricingSection.tsx`.
+Migration: `backend/migrations/021_market_pricing.sql`.
+
+## How a price is decided
+
+Hourly (EventBridge, `PriceSyncSchedule`) the job reads the stalest seller
+listings that fit Lambda's 20 s limit (one request per second per site), then for
+each printer touched applies these rules in order (`engine.js`, all unit-tested):
+
+1. Only quotes read in the last 36 h count.
+2. Only **in-stock** quotes count. A sold-out cheap price is not a market price.
+3. Reference = the cheapest in-stock quote. With 3+ quotes, one under 70% of the
+   others' median is treated as a glitch or flash sale and skipped.
+4. Target = reference × (1 + offset %), rounded to the rupee, clamped to the
+   printer's *minimum* (cost + margin) and *maximum* (MRP; selling above MRP is illegal).
+5. Moves under 1% are ignored.
+6. Moves over 10% are never automatic: they wait for an admin.
+7. Automatic moves need the same target on two consecutive checks.
+8. If no trusted seller has it in stock, the price is held. Optionally, when *we*
+   have stock, the last market price is raised by `scarcity_uplift_pct`, never above the MRP.
+
+Only `products.price` (the stored list price) changes. Festival discounts are
+applied at read time and are untouched. A price is written only if it still equals
+what the decision was based on, so an admin's manual edit always wins.
+
+## Rollout (safe by default)
+
+1. Apply `021_market_pricing.sql` in Neon as the table owner. Additive only.
+2. Deploy. `PriceSyncAutoApply` defaults to `false` = **dry run**: the job only
+   queues proposals; nothing changes a price without an admin approving it.
+3. In Admin → Pricing open a printer, paste the seller's product-page link (the
+   page is read immediately: check the seller's title names the *same model*, e.g.
+   Combo vs not), set the rule's minimum and MRP.
+4. After a week of proposals you agree with, set a printer's rule to **Auto** and
+   deploy with `PriceSyncAutoApply=true`. Big moves still need approval.
+
+Rollback: set `PriceSyncState=DISABLED` (stops the job), or revert any applied
+change from the Recent changes list (also drops that printer to review mode).
+Full removal: `DROP TABLE price_changes, price_listings, price_rules;`.
+
+## Trusted sources
+
+An allowlist in code (`sources.js`), not data: no admin account can make the
+server fetch another host. Each source is read through its storefront's public
+structured feed, never by scraping HTML. Current: Robocraze (Shopify `.js`),
+WOL3D (WooCommerce Store API).
+
+Not included on purpose: Amazon/Flipkart (terms forbid automated price reads;
+price is a rotating third-party seller) and robu.in (returns 403 to automated
+clients; we do not route around that). Variable WooCommerce products are refused
+because their top-level price belongs to one variation.
+
+Adding a source: add an entry to `SOURCES`, an adapter if the platform is new, and
+a fixture test in `test/price.sources.test.mjs`. Verify first that its robots.txt
+and terms allow reading product data.
+
+## Limits to know
+
+- `min_price` bounds the stored list price only. A percentage festival sale is applied on top at read time, so a customer can pay below it during a sale. Auto mode also follows sellers' own sale prices.
+- Backorderable items can read as in stock (Shopify `available`, Woo `is_in_stock`).
+- With two quotes there is no outlier check beyond the 10% step and two-run confirmation; a seller changing a listing's model is only caught by the owner reading the title shown beside each link.
+- Auto mode requires both a minimum and a maximum (MRP).
+
+- A link is a human decision: the algorithm never guesses which seller page is the
+  same model. Wrong mappings are the biggest risk; the panel shows the seller's title for that reason.
+- Shopify's feed does not expose "continue selling when out of stock", so a backorderable item can read as in stock.
+- Quotes are GST-inclusive INR, the same basis as our prices.
