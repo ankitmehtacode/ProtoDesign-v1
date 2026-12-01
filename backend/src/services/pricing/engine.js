@@ -1,0 +1,103 @@
+/**
+ * The pricing decision, as a pure function: what to do with one product's
+ * price given what trusted sources currently quote. No I/O, so every rule
+ * below is covered by test/price.engine.test.mjs.
+ *
+ * Policy, in the order it is applied:
+ *  1. Only FRESH quotes count (<= MAX_AGE). A page that stopped answering must
+ *     not keep steering the price with a stale number.
+ *  2. Only IN-STOCK quotes count. A price nobody can buy at is not a market
+ *     price (Robocraze listed the A1 Mini at 21,499 while it was sold out).
+ *  3. The reference is the cheapest in-stock quote -- unless, with 3+ quotes,
+ *     it is under OUTLIER_RATIO of the median of the others, which looks like
+ *     a mis-priced listing or a flash sale: it is skipped and flagged.
+ *  4. target = reference x (1 + offset%), rounded to a rupee, clamped to the
+ *     product's [min_price, max_price]. max_price is the MRP (selling above it
+ *     is illegal in India).
+ *  5. A change under DEADBAND is ignored: no churn, no rebuilds, no alert spam.
+ *  6. A change over MAX_STEP is never automatic: an admin must approve it.
+ *  7. Automatic changes need the same target on two runs within 24 h, so a
+ *     one-off glitch or flash sale cannot move the price.
+ *  8. If no trusted source has it in stock, we hold the price; optionally, when
+ *     WE have stock, raise the last market price by scarcity_uplift_pct up to
+ *     the MRP.
+ */
+
+export const MAX_AGE_MS = 36 * 3600 * 1000;
+export const DEADBAND_PCT = 1;
+export const MAX_STEP_PCT = 10;
+export const OUTLIER_RATIO = 0.7;
+// A first matching reading only confirms a second one taken within this window.
+export const CONFIRM_WINDOW_MS = 24 * 3600 * 1000;
+
+const median = (nums) => {
+    const s = [...nums].sort((a, b) => a - b);
+    const mid = Math.floor(s.length / 2);
+    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+};
+
+const pct = (from, to) => ((to - from) / from) * 100;
+const close = (a, b) => Math.abs(a - b) <= Math.max(a, b) * (DEADBAND_PCT / 100);
+
+/**
+ * @typedef {{ listingId: string, source: string, url: string, price: number, inStock: boolean, checkedAt: Date|null }} Offer
+ * @typedef {{ mode: 'auto'|'review'|'off', offsetPct: number, minPrice: number|null, maxPrice: number|null,
+ *             scarcityUpliftPct: number, lastRefPrice: number|null }} Rule
+ * @param {{ current: number, ourStock: number, rule: Rule, offers: Offer[], pending: { target: number, since: Date }|null, now: Date }} input
+ * @returns {{ action: 'noop'|'apply'|'review'|'hold'|'wait', target: number|null, reference: Offer|null,
+ *             reason: string, flags: string[], lastRefPrice: number|null }}
+ */
+export function decide({ current, ourStock, rule, offers, pending, now }) {
+    const flags = [];
+    const out = (action, reason, extra = {}) => ({
+        action, reason, flags, target: null, reference: null, lastRefPrice: rule.lastRefPrice, ...extra,
+    });
+
+    if (rule.mode === 'off') return out('hold', 'rule_off');
+    if (!(current > 0)) return out('hold', 'no_current_price');
+
+    const fresh = offers.filter((o) => o.checkedAt && now - o.checkedAt <= MAX_AGE_MS && o.price > 0);
+    if (fresh.length === 0) return out('hold', 'no_fresh_data');
+
+    const available = fresh.filter((o) => o.inStock).sort((a, b) => a.price - b.price);
+    let reference = null;
+    let basis;
+
+    if (available.length === 0) {
+        if (ourStock > 0) flags.push('only_we_have_stock');
+        const canUplift = rule.scarcityUpliftPct > 0 && ourStock > 0 && rule.maxPrice > 0 && rule.lastRefPrice > 0;
+        if (!canUplift) return out('hold', 'market_out_of_stock');
+        basis = rule.lastRefPrice * (1 + rule.scarcityUpliftPct / 100);
+        flags.push('scarcity_uplift');
+    } else {
+        reference = available[0];
+        if (available.length >= 3) {
+            const others = median(available.slice(1).map((o) => o.price));
+            if (reference.price < OUTLIER_RATIO * others) {
+                flags.push('outlier_ignored');
+                reference = available[1];
+            }
+        }
+        basis = reference.price * (1 + rule.offsetPct / 100);
+    }
+
+    let target = Math.round(basis);
+    // Limits round INWARD: rounding an MRP of 999.50 up to 1000 would break the law.
+    if (rule.minPrice > 0 && target < rule.minPrice) { target = Math.ceil(rule.minPrice); flags.push('clamped_to_min'); }
+    if (rule.maxPrice > 0 && target > rule.maxPrice) { target = Math.floor(rule.maxPrice); flags.push('clamped_to_max'); }
+
+    const lastRefPrice = reference ? reference.price : rule.lastRefPrice;
+    const result = (action, reason) => out(action, reason, { target, reference, lastRefPrice });
+
+    // A price above the MRP is illegal: fix it now, past the deadband and the step limit.
+    if (rule.maxPrice > 0 && current > rule.maxPrice) return result(rule.mode === 'review' ? 'review' : 'apply', 'above_mrp');
+
+    const change = pct(current, target);
+    // Below the minimum is a margin leak: skip the deadband so it is corrected.
+    if (rule.minPrice > 0 && current < rule.minPrice && target > current) return result(rule.mode === 'review' || change > MAX_STEP_PCT ? 'review' : 'apply', 'below_minimum');
+    if (Math.abs(change) < DEADBAND_PCT) return result('noop', 'within_deadband');
+    if (Math.abs(change) > MAX_STEP_PCT) return result('review', 'exceeds_step');
+    if (rule.mode === 'review') return result('review', 'review_mode');
+    if (pending && now - pending.since <= CONFIRM_WINDOW_MS && close(pending.target, target)) return result('apply', 'confirmed');
+    return result('wait', 'awaiting_confirmation');
+}

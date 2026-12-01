@@ -1,0 +1,141 @@
+// The pricing decision rules (services/pricing/engine.js). Pure: no database, no network.
+//
+//   tsx --test test/price.engine.test.mjs
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { decide, MAX_AGE_MS } from '../src/services/pricing/engine.js';
+
+const now = new Date('2026-12-01T10:00:00Z');
+const ago = (ms) => new Date(now.getTime() - ms);
+
+const offer = (price, o = {}) => ({
+    listingId: `l-${price}`, source: o.source ?? 'Robocraze', url: `https://robocraze.com/products/x-${price}`,
+    price, inStock: true, checkedAt: ago(60_000), ...o,
+});
+const rule = (o = {}) => ({ mode: 'auto', offsetPct: 0, minPrice: null, maxPrice: null, scarcityUpliftPct: 0, lastRefPrice: null, ...o });
+const run = (o) => decide({ current: 25000, ourStock: 3, rule: rule(), offers: [], pending: null, now, ...o });
+
+describe('market reference', () => {
+    it('uses the cheapest IN-STOCK quote, ignoring a cheaper one nobody can buy', () => {
+        const d = run({ offers: [offer(21499, { inStock: false }), offer(24000, { source: 'WOL3D' })], rule: rule({ mode: 'review' }) });
+        assert.equal(d.target, 24000);
+        assert.equal(d.reference.source, 'WOL3D');
+    });
+
+    it('ignores stale quotes entirely', () => {
+        const d = run({ offers: [offer(20000, { checkedAt: ago(MAX_AGE_MS + 1000) })] });
+        assert.deepEqual([d.action, d.reason], ['hold', 'no_fresh_data']);
+    });
+
+    it('holds when the market is out of stock, and flags that only we have it', () => {
+        const d = run({ offers: [offer(20000, { inStock: false })] });
+        assert.deepEqual([d.action, d.reason], ['hold', 'market_out_of_stock']);
+        assert.ok(d.flags.includes('only_we_have_stock'));
+    });
+
+    it('skips a lone cheapest quote under 70% of the others\' median when there are 3+ quotes', () => {
+        const d = run({
+            current: 25000,
+            offers: [offer(12000), offer(24000, { source: 'A' }), offer(24500, { source: 'B' })],
+            rule: rule({ mode: 'review' }),
+        });
+        assert.ok(d.flags.includes('outlier_ignored'));
+        assert.equal(d.target, 24000);
+    });
+
+    it('does not call it an outlier with only two quotes', () => {
+        const d = run({ offers: [offer(12000), offer(24000, { source: 'A' })], rule: rule({ mode: 'review' }) });
+        assert.ok(!d.flags.includes('outlier_ignored'));
+        assert.equal(d.target, 12000);
+    });
+});
+
+describe('target price', () => {
+    it('applies the offset and rounds to a rupee', () => {
+        const d = run({ offers: [offer(24999)], rule: rule({ mode: 'review', offsetPct: -1 }) });
+        assert.equal(d.target, 24749); // 24999 * 0.99 = 24749.01
+    });
+
+    it('never goes below the minimum or above the MRP', () => {
+        assert.equal(run({ offers: [offer(23000)], rule: rule({ mode: 'review', minPrice: 24000 }) }).target, 24000);
+        const high = run({ current: 26000, offers: [offer(28000)], rule: rule({ mode: 'review', maxPrice: 26500 }) });
+        assert.equal(high.target, 26500);
+        assert.ok(high.flags.includes('clamped_to_max'));
+    });
+});
+
+describe('when a change is allowed', () => {
+    it('ignores moves under 1%', () => {
+        assert.equal(run({ offers: [offer(25100)] }).action, 'noop');
+    });
+
+    it('sends a move over 10% to an admin even in auto mode', () => {
+        const d = run({ offers: [offer(20000)] });
+        assert.deepEqual([d.action, d.reason], ['review', 'exceeds_step']);
+    });
+
+    it('review mode queues every change', () => {
+        assert.equal(run({ offers: [offer(24000)], rule: rule({ mode: 'review' }) }).action, 'review');
+    });
+
+    it('auto mode waits for the same target on a second run, then applies', () => {
+        const offers = [offer(24000)];
+        assert.equal(run({ offers }).action, 'wait');
+        assert.equal(run({ offers, pending: { target: 24000, since: ago(3600_000) } }).action, 'apply');
+        assert.equal(run({ offers, pending: { target: 24000, since: ago(3600_000) } }).reason, 'confirmed');
+    });
+
+    it('a different earlier target does not confirm', () => {
+        assert.equal(run({ offers: [offer(24000)], pending: { target: 23000, since: ago(3600_000) } }).action, 'wait');
+    });
+
+    it('does nothing when the rule is off or the product has no price', () => {
+        assert.equal(run({ offers: [offer(24000)], rule: rule({ mode: 'off' }) }).action, 'hold');
+        assert.equal(run({ current: 0, offers: [offer(24000)] }).reason, 'no_current_price');
+    });
+});
+
+describe('legal and margin fences', () => {
+    it('rounds limits inward: an MRP of 999.50 never becomes 1000', () => {
+        const d = run({ current: 990, offers: [offer(1200)], rule: rule({ mode: 'review', maxPrice: 999.5 }) });
+        assert.equal(d.target, 999);
+        assert.equal(run({ current: 990, offers: [offer(900)], rule: rule({ mode: 'review', minPrice: 950.2 }) }).target, 951);
+    });
+
+    it('fixes a price above a lowered MRP at once, past the deadband and step limit', () => {
+        const d = run({ current: 26000, offers: [offer(25900)], rule: rule({ maxPrice: 20000 }) });
+        assert.deepEqual([d.action, d.reason, d.target], ['apply', 'above_mrp', 20000]);
+        assert.equal(run({ current: 26000, offers: [offer(25900)], rule: rule({ mode: 'review', maxPrice: 20000 }) }).action, 'review');
+    });
+
+    it('lifts a price that sits below the minimum even inside the deadband', () => {
+        const d = run({ current: 24990, offers: [offer(24000)], rule: rule({ minPrice: 25000 }) });
+        assert.deepEqual([d.action, d.target], ['apply', 25000]);
+    });
+
+    it('a first sighting older than 24 h cannot confirm', () => {
+        const d = run({ offers: [offer(24000)], pending: { target: 24000, since: ago(25 * 3600_000) } });
+        assert.equal(d.action, 'wait');
+    });
+});
+
+describe('scarcity uplift', () => {
+    const scarce = (o) => run({
+        offers: [offer(24000, { inStock: false })], ourStock: 2,
+        rule: rule({ mode: 'review', scarcityUpliftPct: 5, maxPrice: 27000, lastRefPrice: 24000 }), ...o,
+    });
+
+    it('raises the last market price when only we have stock, capped at the MRP', () => {
+        const d = scarce({});
+        assert.equal(d.target, 25200);
+        assert.ok(d.flags.includes('scarcity_uplift'));
+        assert.equal(scarce({ rule: rule({ mode: 'review', scarcityUpliftPct: 25, maxPrice: 25100, lastRefPrice: 24000 }) }).target, 25100);
+    });
+
+    it('does nothing without stock of our own, without an MRP, or with the uplift at 0', () => {
+        assert.equal(scarce({ ourStock: 0 }).action, 'hold');
+        assert.equal(scarce({ rule: rule({ mode: 'review', scarcityUpliftPct: 5, maxPrice: null, lastRefPrice: 24000 }) }).action, 'hold');
+        assert.equal(scarce({ rule: rule({ mode: 'review', scarcityUpliftPct: 0, maxPrice: 27000, lastRefPrice: 24000 }) }).action, 'hold');
+    });
+});

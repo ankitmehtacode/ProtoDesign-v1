@@ -207,6 +207,19 @@ Parameters:
     Type: String
     Default: ENABLED
     AllowedValues: [ENABLED, DISABLED]
+  # Hourly market-linked repricing of printers (backend/src/services/price.sync.js).
+  # Reads trusted-source listings an admin attached in Admin → Pricing. DISABLED
+  # stops the schedule without a code change.
+  PriceSyncState:
+    Type: String
+    Default: ENABLED
+    AllowedValues: [ENABLED, DISABLED]
+  # 'false' = dry run: the job only QUEUES proposed prices for an admin to approve.
+  # 'true' = products whose rule is 'auto' are repriced by the job itself.
+  PriceSyncAutoApply:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
   # Vercel deploy hook (Project → Settings → Git → Deploy Hooks). The sync
   # calls it after adding products so their pages are prerendered for search.
   # Empty skips the rebuild; new products then rely on client-side rendering.
@@ -279,6 +292,14 @@ Resources:
             Schedule: cron(30 3 * * ? *)
             State: !Ref CatalogSyncState
             Input: '{"source":"protodesign.catalog-sync"}'
+        # Reads the stalest trusted-source listings and reprices printers
+        # (backend/src/services/price.sync.js). Every hour, at :10.
+        PriceSyncSchedule:
+          Type: Schedule
+          Properties:
+            Schedule: cron(10 * * * ? *)
+            State: !Ref PriceSyncState
+            Input: '{"source":"protodesign.price-sync"}'
         # Prunes visit tracking and alerts on database size
         # (backend/src/services/leads.service.js). Every day at 04:00 IST.
         LeadMaintenanceSchedule:
@@ -377,6 +398,7 @@ Resources:
           TELEGRAM_WEBHOOK_SECRET: !Ref TelegramWebhookSecret
           TELEGRAM_ADMIN_CHAT_IDS: !Ref TelegramAdminChatIds
           VERCEL_DEPLOY_HOOK_URL: !Ref VercelDeployHookUrl
+          PRICE_SYNC_AUTO_APPLY: !Ref PriceSyncAutoApply
           GSC_SITE_URL: !Ref SearchConsoleSiteUrl
           GSC_KEY_PARAMETER: !Ref SearchConsoleKeyParameter
           ADS_FEED_SECRET: !Ref AdsFeedSecret

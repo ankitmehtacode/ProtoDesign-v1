@@ -10,9 +10,9 @@
  * yet collected); `cancelled` and `refunded` are excluded everywhere.
  */
 
-import { FileText, LayoutDashboard, Magnet, MessageCircle, Package, Search, ShoppingBag } from "lucide-react";
+import { FileText, LayoutDashboard, Magnet, MessageCircle, Package, Search, ShoppingBag, Tags } from "lucide-react";
 
-export type AdminSection = "overview" | "orders" | "quotes" | "leads" | "search" | "products" | "whatsapp";
+export type AdminSection = "overview" | "orders" | "quotes" | "leads" | "search" | "products" | "pricing" | "whatsapp";
 
 export const SECTIONS: { key: AdminSection; label: string; icon: typeof LayoutDashboard }[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
@@ -21,6 +21,7 @@ export const SECTIONS: { key: AdminSection; label: string; icon: typeof LayoutDa
     { key: "leads", label: "Leads", icon: Magnet },
     { key: "search", label: "Search demand", icon: Search },
     { key: "products", label: "Products", icon: Package },
+    { key: "pricing", label: "Pricing", icon: Tags },
     { key: "whatsapp", label: "WhatsApp", icon: MessageCircle },
 ];
 

@@ -1,0 +1,142 @@
+/**
+ * Trusted price sources and the adapters that read them.
+ *
+ * "Trusted" is an allowlist in code, not data: adding a source is a reviewed
+ * change, and no admin account (or leaked token) can make the server fetch an
+ * arbitrary host. Each source is read through its storefront's own public,
+ * structured product feed -- never by scraping rendered HTML, which breaks
+ * silently and can return a struck-through MRP as the price.
+ *
+ * What is deliberately NOT here, and why:
+ *  - Amazon / Flipkart: marketplaces whose terms forbid automated price reads,
+ *    and whose "price" is a rotating third-party seller.
+ *  - robu.in: answers automated clients with a 403 bot wall. We do not route
+ *    around a site's refusal; its prices can still be entered by hand.
+ * Adding a source: one entry below + an adapter if its platform is new, then a
+ * fixture test in test/price.sources.test.mjs.
+ *
+ * Every listed price is rupees INCLUDING GST, the same basis as products.price.
+ */
+
+const REQUEST_TIMEOUT_MS = 8000;
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+// Identifies us as a bot without naming the business; no contact details.
+const USER_AGENT = 'Mozilla/5.0 (compatible; PriceCheck/1.0)';
+
+export const SOURCES = {
+    robocraze: {
+        name: 'Robocraze',
+        hosts: ['robocraze.com', 'www.robocraze.com'],
+        adapter: 'shopify',
+        note: 'Indian electronics retailer (Shopify feed).',
+    },
+    wol3d: {
+        name: 'WOL3D',
+        hosts: ['wol3d.com', 'www.wol3d.com'],
+        adapter: 'woocommerce',
+        note: 'Bambu Lab reseller in India (WooCommerce Store API).',
+    },
+};
+
+export class ListingError extends Error {}
+
+/**
+ * Validates an admin-supplied product URL against the allowlist.
+ * @returns {{ sourceKey: string, handle: string, variantId: string|null, url: string }}
+ */
+export function parseListingUrl(raw) {
+    let u;
+    try { u = new URL(String(raw).trim()); } catch { throw new ListingError('That is not a valid URL'); }
+    if (u.protocol !== 'https:') throw new ListingError('Only https links are allowed');
+    if (u.username || u.password || u.port) throw new ListingError('Links with credentials or ports are not allowed');
+
+    const host = u.hostname.toLowerCase();
+    const sourceKey = Object.keys(SOURCES).find((k) => SOURCES[k].hosts.includes(host));
+    if (!sourceKey) {
+        throw new ListingError(`${host} is not a trusted source. Trusted: ${Object.values(SOURCES).map((s) => s.name).join(', ')}`);
+    }
+
+    const { adapter } = SOURCES[sourceKey];
+    const path = u.pathname.replace(/\/+$/, '');
+    if (adapter === 'shopify') {
+        const m = path.match(/^\/products\/([a-z0-9][a-z0-9-]*)$/i);
+        if (!m) throw new ListingError('Use the product page link (…/products/<name>)');
+        const variantId = /^\d{5,20}$/.test(u.searchParams.get('variant') ?? '') ? u.searchParams.get('variant') : null;
+        return { sourceKey, handle: m[1].toLowerCase(), variantId, url: `https://${host}/products/${m[1].toLowerCase()}` };
+    }
+    const m = path.match(/^\/product\/([a-z0-9][a-z0-9-]*)$/i);
+    if (!m) throw new ListingError('Use the product page link (…/product/<name>)');
+    return { sourceKey, handle: m[1].toLowerCase(), variantId: null, url: `https://${host}/product/${m[1].toLowerCase()}/` };
+}
+
+/** GET a JSON document. Redirects are errors: a moved page must be re-linked, and a redirect must never leave the allowlist. */
+async function getJson(fetchImpl, url) {
+    const res = await fetchImpl(url, {
+        headers: { 'user-agent': USER_AGENT, accept: 'application/json' },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (res.status >= 300 && res.status < 400) throw new ListingError('The page has moved; update its link');
+    if (res.status === 404) throw new ListingError('The page no longer exists');
+    if (res.status === 403 || res.status === 429) throw new ListingError(`Blocked by the site (HTTP ${res.status})`);
+    if (!res.ok) throw new ListingError(`The site answered HTTP ${res.status}`);
+    const text = await res.text();
+    if (text.length > MAX_BODY_BYTES) throw new ListingError('Response too large');
+    try { return JSON.parse(text); } catch { throw new ListingError('The site did not return JSON'); }
+}
+
+/** @returns {{ price: number, inStock: boolean, title: string }} rupees incl. GST */
+export function parseShopify(product, variantId) {
+    const variants = Array.isArray(product?.variants) ? product.variants : [];
+    let variant;
+    if (variantId) variant = variants.find((v) => String(v.id) === String(variantId));
+    else if (variants.length === 1) variant = variants[0];
+    else throw new ListingError('This product has several options; paste the link with ?variant=… for the exact one');
+    if (!variant) throw new ListingError('That option no longer exists on the page');
+
+    // Shopify's .js feed prices are integer paise.
+    const price = Number(variant.price) / 100;
+    if (!Number.isFinite(price) || price <= 0) throw new ListingError('The page has no usable price');
+    return { price, inStock: variant.available === true, title: String(product.title ?? '').slice(0, 200) };
+}
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+/** WooCommerce returns names HTML-encoded ("&#8211;"). The result is only ever rendered as text, never as HTML. */
+const decodeEntities = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
+    if (e[0] === '#') {
+        const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+        return code > 0 && code < 0x10ffff ? String.fromCodePoint(code) : m;
+    }
+    return ENTITIES[e.toLowerCase()] ?? m;
+});
+
+/** @returns {{ price: number, inStock: boolean, title: string }} rupees incl. GST */
+export function parseWoo(products, slug) {
+    const product = Array.isArray(products) ? products.find((p) => p?.slug === slug) : null;
+    if (!product) throw new ListingError('Product not found on the site');
+    // A variable product's top-level price is one variation's; picking it would
+    // quote the wrong model. Refuse rather than guess.
+    if (product.type !== 'simple') throw new ListingError('This product has options (variable); pick a single-option page');
+    const prices = product.prices ?? {};
+    if (prices.currency_code !== 'INR') throw new ListingError('The page is not priced in INR');
+    const price = Number(prices.price) / 10 ** Number(prices.currency_minor_unit ?? 0);
+    if (!Number.isFinite(price) || price <= 0) throw new ListingError('The page has no usable price');
+    return { price, inStock: product.is_in_stock === true && product.is_purchasable === true, title: decodeEntities(String(product.name ?? '')).slice(0, 200) };
+}
+
+/**
+ * Reads one listing live.
+ * @param {{ source_key: string, url: string, variant_id?: string|null }} listing
+ */
+export async function fetchOffer(listing, fetchImpl = globalThis.fetch) {
+    const source = SOURCES[listing.source_key];
+    if (!source) throw new ListingError('Source is no longer trusted');
+    // Re-validated on every fetch: the stored URL is data, not a permission.
+    const { handle, variantId, url } = parseListingUrl(listing.url);
+    const origin = new URL(url).origin;
+
+    if (source.adapter === 'shopify') {
+        return parseShopify(await getJson(fetchImpl, `${origin}/products/${handle}.js`), listing.variant_id ?? variantId);
+    }
+    return parseWoo(await getJson(fetchImpl, `${origin}/wp-json/wc/store/v1/products?slug=${encodeURIComponent(handle)}`), handle);
+}
