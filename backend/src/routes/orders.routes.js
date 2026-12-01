@@ -13,6 +13,7 @@ import {
     CONFIRMED_STATUSES,
     cancelOrder,
     createOrder,
+    deleteOrder,
     isUuid,
     reconcilePendingOrder,
     reconcilePendingOrders,
@@ -401,6 +402,23 @@ router.post('/:id/payment-reference', authMiddleware, async (req, res, next) => 
         await notifyAdmin(`🏦 Order #${id.slice(0, 8).toUpperCase()}: customer says they paid ₹${Number(order.total_amount).toLocaleString('en-IN')} by IMPS. `
             + `UTR ${reference}. Find that UTR and amount in the AU bank statement, then set the order to Processing.`);
         res.json({ success: true, reference });
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * DELETE /api/orders/:id  (admin)
+ * Permanently removes an order that never became a sale; see deleteRefusal.
+ */
+router.delete('/:id', authMiddleware, isAdmin, async (req, res, next) => {
+    try {
+        const { id } = req.params;
+        if (!isUuid(id)) return res.status(404).json({ error: 'Order not found' });
+        const { outcome, reason } = await deleteOrder(id);
+        if (outcome === 'not_found') return res.status(404).json({ error: 'Order not found' });
+        if (outcome === 'refused') return res.status(409).json({ error: reason });
+        res.json({ success: true });
     } catch (error) {
         next(error);
     }

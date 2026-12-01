@@ -133,6 +133,17 @@ export const TONE_DOT: Record<Tone, string> = {
 export const statusMeta = (list: typeof ORDER_STATUSES, value: string) =>
     list.find((s) => s.value === value) ?? { value, label: value, tone: "neutral" as Tone };
 
+/**
+ * Whether the server will delete this order: only ones that never became a sale
+ * (backend deleteRefusal in order.service.js decides; this just hides the button).
+ */
+export const canDeleteOrder = (o: AdminOrder, now = Date.now()) => {
+    if (o.payment_status === "paid") return false;
+    const phonepe = (o.payment_gateway ?? "").toLowerCase() === "phonepe";
+    if (o.status === "cancelled") return !phonepe || now - new Date(o.created_at).getTime() >= 24 * 3_600_000;
+    return OPEN.has(o.status) && !phonepe;
+};
+
 export const CONFIRMED = new Set(["processing", "shipped", "delivered", "completed"]);
 export const OPEN = new Set(["pending", "pending_payment"]);
 /** Orders a person has to act on: paid but not yet shipped. */

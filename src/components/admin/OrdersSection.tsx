@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowUpDown, Check, Copy, Download, Search } from "lucide-react";
+import { ArrowUpDown, Check, Copy, Download, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiService } from "@/services/api.service";
 import { formatINR } from "@/lib/currency";
@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-    AdminOrder, CONFIRMED, OPEN, ORDER_STATUSES, customerName, downloadCsv, formatDate, money, relativeTime, shortId, statusMeta,
+    AdminOrder, CONFIRMED, OPEN, canDeleteOrder, ORDER_STATUSES, customerName, downloadCsv, formatDate, money, relativeTime, shortId, statusMeta,
 } from "./model";
 import { Empty, FilterPills, PageHeader, StatusBadge } from "./ui";
 
@@ -19,8 +19,8 @@ type SortKey = "created_at" | "total_amount";
 /** Status filter; "open" groups the two unpaid states the way the overview counts them. */
 const matchesStatus = (o: AdminOrder, f: string) => (f === "all" ? true : f === "open" ? OPEN.has(o.status) : o.status === f);
 
-export function OrdersSection({ orders, initialFilter, onChanged }: {
-    orders: AdminOrder[]; initialFilter?: string; onChanged: (id: string, status: string) => void;
+export function OrdersSection({ orders, initialFilter, onChanged, onDeleted }: {
+    orders: AdminOrder[]; initialFilter?: string; onChanged: (id: string, status: string) => void; onDeleted: (id: string) => void;
 }) {
     const [status, setStatus] = useState("all");
     const [q, setQ] = useState("");
@@ -200,14 +200,14 @@ export function OrdersSection({ orders, initialFilter, onChanged }: {
                 )}
             </div>
 
-            <OrderSheet order={open} onClose={() => setOpenId(null)} onChanged={onChanged} />
+            <OrderSheet order={open} onClose={() => setOpenId(null)} onChanged={onChanged} onDeleted={onDeleted} />
         </>
     );
 }
 
 const PAYMENT_LABELS: Record<string, string> = { upi: "UPI", net_banking: "Net banking", debit_card: "Debit card", credit_card: "Credit card", imps: "IMPS bank transfer", cod: "Cash on delivery" };
 
-function OrderSheet({ order, onClose, onChanged }: { order: AdminOrder | null; onClose: () => void; onChanged: (id: string, status: string) => void }) {
+function OrderSheet({ order, onClose, onChanged, onDeleted }: { order: AdminOrder | null; onClose: () => void; onChanged: (id: string, status: string) => void; onDeleted: (id: string) => void }) {
     const [saving, setSaving] = useState(false);
     const [copied, setCopied] = useState(false);
 
@@ -237,6 +237,24 @@ function OrderSheet({ order, onClose, onChanged }: { order: AdminOrder | null; o
             }
         } catch (e) {
             toast.error(e instanceof Error ? e.message : "Could not update the order");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const remove = async () => {
+        if (!order) return;
+        if (!window.confirm(
+            `Permanently delete order #${shortId(order.id)} (₹${money(order.total_amount).toLocaleString("en-IN")}, ${customerName(order)})?\n\n`
+            + "Any stock it still holds goes back on the shelf. This cannot be undone.")) return;
+        setSaving(true);
+        try {
+            await apiService.deleteOrder(order.id);
+            toast.success(`Order #${shortId(order.id)} deleted`);
+            onDeleted(order.id);
+            onClose();
+        } catch (e) {
+            toast.error(e instanceof Error ? e.message : "Could not delete the order");
         } finally {
             setSaving(false);
         }
@@ -328,6 +346,17 @@ function OrderSheet({ order, onClose, onChanged }: { order: AdminOrder | null; o
                                                 : <span>not sent yet. Look for remarks <span className="font-mono">{shortId(order.id)}</span> in the bank.</span>}
                                         </div>
                                     )}
+                                </section>
+                            )}
+
+                            {canDeleteOrder(order) && (
+                                <section className="border-t pt-4">
+                                    <Button variant="outline" size="sm" className="text-destructive" onClick={remove} disabled={saving}>
+                                        <Trash2 className="mr-2 h-4 w-4" />Delete order
+                                    </Button>
+                                    <p className="mt-2 text-xs text-muted-foreground">
+                                        Removes an order that was never paid. Paid orders stay on record: refund them instead.
+                                    </p>
                                 </section>
                             )}
                         </div>

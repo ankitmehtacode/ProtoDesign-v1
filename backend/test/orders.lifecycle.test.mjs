@@ -1023,6 +1023,99 @@ describe('free gift with sale printers', () => {
 
 
 // ===========================================================================
+describe('admin delete: only orders that never became a sale', () => {
+    const del = (id, token) => call('DELETE', `/api/orders/${id}`, { token });
+    const exists = async (id) => (await db.oneOrNone('SELECT 1 AS x FROM orders WHERE id = $1', [id])) !== null;
+    const itemRows = async (id) => Number((await db.one('SELECT COUNT(*) AS n FROM order_items WHERE order_id = $1', [id])).n);
+    const setup = async () => {
+        const [user, admin] = [await seedUser(), await seedUser({ admin: true })];
+        const product = await seedProduct({ stock: 5, price: '100.00' });
+        return { user, admin, product, token: tokenFor(admin) };
+    };
+
+    it('deletes a cancelled order with its items, without touching stock again', async () => {
+        const { user, product, token } = await setup();
+        const order = await place(user, [[product, 2]], 'cod');
+        await orders.cancelOrder(order.id);
+        assert.equal(await stockOf(product), 5);
+        assert.equal((await del(order.id, token)).status, 200);
+        assert.deepEqual([await exists(order.id), await itemRows(order.id), await stockOf(product)], [false, 0, 5]);
+        assert.equal((await del(order.id, token)).status, 404, 'a second delete finds nothing');
+    });
+
+    it('deletes an unpaid pending COD order and gives its stock back', async () => {
+        const { user, product, token } = await setup();
+        const order = await place(user, [[product, 2]], 'cod');
+        assert.equal(await stockOf(product), 3);
+        assert.equal((await del(order.id, token)).status, 200);
+        assert.deepEqual([await exists(order.id), await stockOf(product)], [false, 5]);
+    });
+
+    it('deletes an unpaid pending bank-transfer order and gives its stock back', async () => {
+        process.env.BANK_TRANSFER_DETAILS = 'H|B|123456789012|TEST0001234';
+        try {
+            const { user, product, token } = await setup();
+            const order = await place(user, [[product, 1]], 'bank_transfer');
+            assert.equal((await del(order.id, token)).status, 200);
+            assert.deepEqual([await exists(order.id), await stockOf(product)], [false, 5]);
+        } finally { delete process.env.BANK_TRANSFER_DETAILS; }
+    });
+
+    it('refuses a paid order, even a cancelled one that was paid late, and a refunded one', async () => {
+        const { user, product, token } = await setup();
+        const paid = await place(user, [[product, 1]]);
+        await db.none(`UPDATE orders SET status = 'processing', payment_status = 'paid' WHERE id = $1`, [paid.id]);
+        const late = await place(user, [[product, 1]]);
+        await orders.cancelOrder(late.id);
+        await db.none(`UPDATE orders SET payment_status = 'paid' WHERE id = $1`, [late.id]);
+        const refunded = await place(user, [[product, 1]]);
+        await db.none(`UPDATE orders SET status = 'refunded', payment_status = 'paid' WHERE id = $1`, [refunded.id]);
+        for (const order of [paid, late, refunded]) {
+            const res = await del(order.id, token);
+            assert.equal(res.status, 409, order.id);
+            assert.equal(await exists(order.id), true);
+        }
+    });
+
+    it('refuses an order that has shipped or been delivered', async () => {
+        const { user, product, token } = await setup();
+        for (const status of ['shipped', 'delivered', 'completed', 'processing']) {
+            const order = await place(user, [[product, 1]], 'cod');
+            await db.none('UPDATE orders SET status = $2 WHERE id = $1', [order.id, status]);
+            assert.equal((await del(order.id, token)).status, 409, status);
+        }
+    });
+
+    it('keeps a PhonePe order until it is cancelled and a day old, so a late payment still finds it', async () => {
+        const { user, product, token } = await setup();
+        const order = await place(user, [[product, 1]]);
+        assert.equal((await del(order.id, token)).status, 409, 'pending: the customer may be paying');
+        await orders.cancelOrder(order.id);
+        assert.equal((await del(order.id, token)).status, 409, 'cancelled a moment ago');
+        await backdate(order.id, 25 * 60);
+        assert.equal((await del(order.id, token)).status, 200);
+        assert.equal(await exists(order.id), false);
+    });
+
+    it('is for admins only, and rejects bad ids', async () => {
+        const { user, product, token } = await setup();
+        const order = await place(user, [[product, 1]], 'cod');
+        assert.equal((await del(order.id, tokenFor(user))).status, 403);
+        assert.equal((await del(order.id)).status, 401);
+        assert.equal(await exists(order.id), true);
+        assert.equal((await del('not-a-uuid', token)).status, 404);
+        assert.equal((await del(randomUUID(), token)).status, 404);
+    });
+
+    it('logs what was deleted', async () => {
+        const { user, product, token } = await setup();
+        const order = await place(user, [[product, 1]], 'cod');
+        await del(order.id, token);
+        assert.ok(logged('order_deleted'));
+    });
+});
+
+// ===========================================================================
 describe('bank transfer (IMPS): no fee, paid when an admin sees the money', () => {
     const DETAILS = 'TEST_HOLDER_LTD|Test_Bank|123456789012|TEST0001234';
     const withDetails = async (fn) => {

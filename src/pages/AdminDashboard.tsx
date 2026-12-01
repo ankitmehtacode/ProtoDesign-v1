@@ -124,6 +124,7 @@ export default function AdminDashboard() {
                     orders={orders}
                     initialFilter={filter}
                     onChanged={(id, status) => setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status } : o)))}
+                    onDeleted={(id) => { setOrders((prev) => prev.filter((o) => o.id !== id)); load(); }}
                 />
             )}
             {section === "quotes" && (

@@ -353,6 +353,11 @@ class ApiService {
         });
     }
 
+    /** Permanently deletes an order that was never paid (the server decides which). */
+    async deleteOrder(id: string) {
+        return this.request(`/orders/${id}`, { method: "DELETE" });
+    }
+
     async getAdminOrders() {
         return this.request("/orders/admin/all", { method: "GET" });
     }
