@@ -145,6 +145,59 @@ async function restock(t, orderId) {
 }
 
 // ---------------------------------------------------------------------------
+// Deleting
+// ---------------------------------------------------------------------------
+
+// A PhonePe payment link may still be paid for a while after it is cancelled;
+// until then the row is the only record of whose money it is.
+const PHONEPE_DELETE_AFTER_HOURS = 24;
+
+/**
+ * Orders are accounting records, so only ones that never became a sale can be
+ * deleted: never paid, never shipped or delivered, never refunded.
+ *  - cancelled orders (their stock is already back on the shelf);
+ *  - unpaid COD and bank-transfer orders still pending (the hold is released);
+ *  - PhonePe orders only once cancelled and a day old, so a late payment still
+ *    finds its order and gets flagged for a refund.
+ * @returns {string|null} why the order cannot be deleted, or null if it can.
+ */
+export function deleteRefusal(order, now = Date.now()) {
+    if (order.payment_status === 'paid') return 'A paid order is a sale and must stay on record. Refund it instead.';
+    const gateway = String(order.payment_gateway ?? '').toLowerCase();
+    if (order.status === 'cancelled') {
+        const ageHours = (now - new Date(order.created_at).getTime()) / 3_600_000;
+        return gateway === 'phonepe' && ageHours < PHONEPE_DELETE_AFTER_HOURS
+            ? 'A payment for this order may still arrive. Delete it a day after it was placed.' : null;
+    }
+    if (PENDING_STATUSES.includes(order.status) && gateway !== 'phonepe') return null;
+    return PENDING_STATUSES.includes(order.status)
+        ? 'Cancel this order first, then delete it once the payment window has passed.'
+        : 'Only cancelled or unpaid orders can be deleted.';
+}
+
+/**
+ * Permanently deletes an order that never became a sale (deleteRefusal), and
+ * gives back any stock it still held. Its items and message links go with it.
+ *
+ * @returns {Promise<{ outcome: 'deleted'|'not_found'|'refused', order?: object, reason?: string }>}
+ */
+export async function deleteOrder(orderId) {
+    return db.tx(async (t) => {
+        const order = await t.oneOrNone(
+            `SELECT id, user_id, status, payment_status, payment_gateway, total_amount, created_at
+               FROM orders WHERE id = $1 FOR UPDATE`, [orderId]);
+        if (!order) return { outcome: 'not_found' };
+        const reason = deleteRefusal(order);
+        if (reason) return { outcome: 'refused', order, reason };
+        // A cancelled order's stock went back when it was cancelled.
+        if (PENDING_STATUSES.includes(order.status)) await restock(t, orderId);
+        await t.none('DELETE FROM orders WHERE id = $1', [orderId]);
+        logEvent('order_deleted', { orderId, status: order.status, gateway: order.payment_gateway, total: order.total_amount });
+        return { outcome: 'deleted', order };
+    });
+}
+
+// ---------------------------------------------------------------------------
 // Refunds
 // ---------------------------------------------------------------------------
 
