@@ -66,7 +66,7 @@ export function FestivalBanner({ showShopLink }: { showShopLink?: boolean }) {
                             : 'Lower prices on selected models, GST included, with free shipping. '}
                         {priceRises
                             ? `Ends ${lastDay(sale.ends_at)}. From ${saleDay(next.starts_at)} it drops to ${next.percent_off}% off, so prices go up.`
-                            : `Ends ${lastDay(sale.ends_at)}. Prices return to normal after that.`}
+                            : `Ends ${lastDay(sale.ends_at)}.`}
                     </p>
                     {showShopLink && (
                         <Link
@@ -118,7 +118,7 @@ function PosterBanner({ poster, name, endsAt, left }: { poster: FestivalPoster; 
                 <div>
                     <p className={`font-mono text-[11px] font-semibold uppercase tracking-[0.24em] ${GOLD}`}>{name}</p>
                     <p className="mt-2 text-sm text-white/75 md:text-base">
-                        Sale prices apply automatically at checkout, GST included, with free shipping. Ends {lastDay(endsAt)}; prices return to normal after that.
+                        Sale prices apply automatically at checkout, GST included, with free shipping. Ends {lastDay(endsAt)}.
                     </p>
                 </div>
                 <p className="flex items-stretch gap-2 font-display tabular-nums" aria-live="off">
