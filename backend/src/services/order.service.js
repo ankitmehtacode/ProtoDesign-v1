@@ -379,6 +379,7 @@ export async function releaseStaleHolds(productIds) {
           WHERE oi.product_id IN ($1:csv)
             AND o.status = ANY($2)
             AND o.payment_status IS DISTINCT FROM 'paid'
+            AND o.payment_reference IS NULL   -- the customer says they paid: an admin must check, not us
             AND LOWER(o.payment_gateway) = 'bank_transfer'
             AND o.created_at < NOW() - make_interval(hours => $3)
           LIMIT 20`,
@@ -394,6 +395,44 @@ export async function releaseStaleHolds(productIds) {
         await Promise.all([...released.map((id) => notifyOrder(id, 'cancelled')), alertStaleHoldsReleased(released)]);
     }
     return released.length;
+}
+
+// ---------------------------------------------------------------------------
+// Bank-transfer payment reference
+// ---------------------------------------------------------------------------
+
+/** A bank's transaction reference (UTR / RRN): letters and digits, upper-cased. */
+export const normalizePaymentReference = (value) => {
+    const ref = String(value ?? '').replace(/[\s-]/g, '').toUpperCase();
+    return /^[A-Z0-9]{8,22}$/.test(ref) ? ref : null;
+};
+
+/**
+ * Records what the customer says they paid with, on their own unpaid
+ * bank-transfer order, so an admin can find that credit in the bank
+ * statement. It proves nothing: only an admin seeing the money marks it paid.
+ * A customer may correct a typo while the order is unpaid.
+ *
+ * @returns {Promise<{ outcome: 'ok'|'invalid'|'duplicate'|'not_found', reference?: string, order?: object }>}
+ */
+export async function recordPaymentReference({ orderId, userId, reference }) {
+    const normalized = normalizePaymentReference(reference);
+    if (!normalized) return { outcome: 'invalid' };
+    try {
+        const order = await db.oneOrNone(
+            `UPDATE orders SET payment_reference = $3, payment_reference_at = NOW(), updated_at = NOW()
+              WHERE id = $1 AND user_id = $2
+                AND LOWER(payment_gateway) = 'bank_transfer'
+                AND status = ANY($4)
+                AND payment_status IS DISTINCT FROM 'paid'
+          RETURNING id, total_amount`,
+            [orderId, userId, normalized, PENDING_STATUSES]
+        );
+        return order ? { outcome: 'ok', reference: normalized, order } : { outcome: 'not_found' };
+    } catch (err) {
+        if (err.code === '23505') return { outcome: 'duplicate' }; // uq_orders_payment_reference
+        throw err;
+    }
 }
 
 // ---------------------------------------------------------------------------

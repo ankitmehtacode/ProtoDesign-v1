@@ -215,7 +215,8 @@ function OrderSheet({ order, onClose, onChanged }: { order: AdminOrder | null; o
         if (!order || next === order.status) return;
         if (next === "cancelled" && !window.confirm("Cancel this order? The customer will see it as cancelled.")) return;
         if (order.payment_gateway === "bank_transfer" && order.payment_status !== "paid" && CONFIRMED.has(next)
-            && !window.confirm(`Mark this order PAID? Do it only after ₹${money(order.total_amount).toLocaleString("en-IN")} from this customer is in the bank account (remarks ${shortId(order.id)}).`)) return;
+            && !window.confirm(`Mark this order PAID? Do it only after ₹${money(order.total_amount).toLocaleString("en-IN")} is in the bank account`
+                + (order.payment_reference ? ` under UTR ${order.payment_reference}.` : ` (the customer has not sent a UTR; look for remarks ${shortId(order.id)}).`))) return;
         let restock = false;
         if (next === "refunded") {
             if (!window.confirm(
@@ -319,6 +320,14 @@ function OrderSheet({ order, onClose, onChanged }: { order: AdminOrder | null; o
                             {(order.payment_gateway || order.payment_status) && (
                                 <section className="text-muted-foreground">
                                     Payment: {PAYMENT_LABELS[order.payment_method ?? ""] ?? order.payment_gateway ?? "—"}{order.payment_status ? ` · ${order.payment_status}` : ""}
+                                    {order.payment_gateway === "bank_transfer" && (
+                                        <div className="mt-1">
+                                            IMPS reference (UTR):{" "}
+                                            {order.payment_reference
+                                                ? <span className="font-mono font-medium text-foreground select-all">{order.payment_reference}</span>
+                                                : <span>not sent yet. Look for remarks <span className="font-mono">{shortId(order.id)}</span> in the bank.</span>}
+                                        </div>
+                                    )}
                                 </section>
                             )}
                         </div>

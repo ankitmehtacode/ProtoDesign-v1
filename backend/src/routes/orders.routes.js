@@ -16,6 +16,7 @@ import {
     isUuid,
     reconcilePendingOrder,
     reconcilePendingOrders,
+    recordPaymentReference,
     refundOrder
 } from '../services/order.service.js';
 const router = express.Router();
@@ -38,7 +39,7 @@ router.get('/admin/all', authMiddleware, isAdmin, async (req, res, next) => {
                 o.id, o.created_at, o.status,
                 o.total_amount, o.subtotal_amount, o.tax_amount, o.shipping_amount, o.convenience_fee,
                 o.shipping_address, o.user_id,
-                o.payment_gateway, o.payment_method, o.payment_status,
+                o.payment_gateway, o.payment_method, o.payment_status, o.payment_reference, o.payment_reference_at,
                 u.email as user_email, u.full_name as user_name,
                 COALESCE(json_agg(
                                  json_build_object(
@@ -81,7 +82,7 @@ router.get('/', authMiddleware, async (req, res, next) => {
             SELECT
                 o.id, o.created_at, o.status,
                 o.total_amount, o.subtotal_amount, o.tax_amount, o.shipping_amount, o.convenience_fee,
-                o.shipping_address, o.payment_gateway, o.payment_method, o.payment_status,
+                o.shipping_address, o.payment_gateway, o.payment_method, o.payment_status, o.payment_reference,
                 COALESCE(json_agg(
                                  json_build_object(
                                          'product_id', oi.product_id,
@@ -372,6 +373,34 @@ router.put('/:id', authMiddleware, isAdmin, async (req, res, next) => {
             }
         }
         res.json({ message: 'Order updated successfully', data: order });
+    } catch (error) {
+        next(error);
+    }
+});
+
+const REFERENCE_REFUSALS = {
+    invalid: [400, 'Enter the IMPS reference (UTR) from your bank: 8 to 22 letters and numbers.'],
+    duplicate: [409, 'That reference is already used on another order. Check it against your bank statement.'],
+    not_found: [404, 'Order not found, or it is not waiting for a bank transfer.'],
+};
+
+/**
+ * POST /api/orders/:id/payment-reference
+ * The customer's IMPS reference (UTR) for their own unpaid bank-transfer
+ * order. It tells an admin which credit to look for; it does not mark anything paid.
+ */
+router.post('/:id/payment-reference', authMiddleware, async (req, res, next) => {
+    try {
+        const { id } = req.params;
+        if (!isUuid(id)) return res.status(404).json({ error: REFERENCE_REFUSALS.not_found[1] });
+        const { outcome, reference, order } = await recordPaymentReference({ orderId: id, userId: req.userId, reference: req.body?.reference });
+        if (outcome !== 'ok') {
+            const [status, error] = REFERENCE_REFUSALS[outcome];
+            return res.status(status).json({ error });
+        }
+        await notifyAdmin(`🏦 Order #${id.slice(0, 8).toUpperCase()}: customer says they paid ₹${Number(order.total_amount).toLocaleString('en-IN')} by IMPS. `
+            + `UTR ${reference}. Find that UTR and amount in the AU bank statement, then set the order to Processing.`);
+        res.json({ success: true, reference });
     } catch (error) {
         next(error);
     }

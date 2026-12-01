@@ -69,12 +69,54 @@ interface Order {
     convenience_fee?: number | string;
     /** Present while an IMPS order is unpaid: where and how much to send. */
     bank_transfer?: { holder: string; bank: string; account: string; ifsc: string; amount: number; reference: string } | null;
+    /** The IMPS reference (UTR) the customer says they paid with. */
+    payment_reference?: string | null;
     status: string;
     created_at: string;
     items: OrderItem[];
     shipping_address: ShippingAddress;
     total_quantity?: number;
 }
+
+/** After paying by IMPS: the bank's reference number, so we can find the credit. */
+const PaymentReferenceForm = ({ orderId, saved, onSaved }: { orderId: string; saved?: string | null; onSaved: () => void }) => {
+    const [value, setValue] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [editing, setEditing] = useState(false);
+
+    const submit = async () => {
+        setBusy(true);
+        try {
+            await apiService.submitPaymentReference(orderId, value);
+            toast.success("Thanks. We will confirm once we see the payment.");
+            setEditing(false);
+            setValue("");
+            onSaved();
+        } catch (e) {
+            toast.error(e instanceof Error ? e.message : "Could not save the reference");
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    if (saved && !editing) {
+        return (
+            <p className="text-xs">
+                Reference sent: <span className="font-mono font-medium">{saved}</span>. We will confirm once we see the payment.{" "}
+                <button type="button" className="underline" onClick={() => setEditing(true)}>Wrong? Change it</button>
+            </p>
+        );
+    }
+    return (
+        <div className="space-y-1.5 pt-1">
+            <Label htmlFor={`utr-${orderId}`} className="text-xs">Already paid? Enter the IMPS reference (UTR) from your bank</Label>
+            <div className="flex gap-2">
+                <Input id={`utr-${orderId}`} value={value} onChange={(e) => setValue(e.target.value)} placeholder="e.g. 412345678901" className="h-9 font-mono" maxLength={30} />
+                <Button size="sm" onClick={submit} disabled={busy || value.trim().length < 8}>{busy ? "Sending..." : "I've paid"}</Button>
+            </div>
+        </div>
+    );
+};
 
 // Status Config
 const STATUS_COLORS: Record<string, string> = {
@@ -310,6 +352,7 @@ export default function Orders() {
                                                 Send exactly this amount and put the remarks above so we can match it. We start on your order once we see the money.
                                                 Unpaid orders may be released after 72 hours.
                                             </p>
+                                            <PaymentReferenceForm orderId={order.id} saved={order.payment_reference} onSaved={fetchOrders} />
                                         </div>
                                     )}
 
