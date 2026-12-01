@@ -902,10 +902,10 @@ describe('payment methods: UPI free, cards with a convenience fee', () => {
         body: { items: [{ product_id: productId, quantity: 1 }], shippingAddress: { phone: '9000000000' }, paymentGateway: 'phonepe', ...body },
     });
 
-    it('charges 2.5% for credit, 1.5% for debit and nothing for UPI, on items + shipping, in whole rupees', async () => {
+    it('charges 3.5% for credit, 1.5% for debit and nothing for UPI, on items + shipping, in whole rupees', async () => {
         const user = await seedUser();
         const product = await seedProduct({ stock: 10, price: '27099.00', category: '3d_printer' }); // ships free
-        const cases = [['credit_card', '677.00'], ['debit_card', '406.00'], ['upi', '0.00'], ['net_banking', '0.00']];
+        const cases = [['credit_card', '948.00'], ['debit_card', '406.00'], ['upi', '0.00'], ['net_banking', '0.00']];
         for (const [method, fee] of cases) {
             const res = await post(user, product, { paymentMethod: method });
             assert.equal(res.status, 201, method);
@@ -915,11 +915,11 @@ describe('payment methods: UPI free, cards with a convenience fee', () => {
             // PhonePe is asked for exactly this amount, and told to offer only this method.
             assert.deepEqual([gateway.initiated[1], gateway.initiated[4]], [Number(row.total_amount), method]);
         }
-        // On items + shipping: 2.5% of 100 + 199 is 7.475, so ₹7. Its GST is
-        // recorded with the items': 107 includes 16.32 of GST.
+        // On items + shipping: 3.5% of 100 + 199 is 10.465, so ₹10. Its GST is
+        // recorded with the items': 110 includes 16.78 of GST.
         const small = await seedProduct({ stock: 5, price: '100.00' });
         const row = await orderRow((await post(user, small, { paymentMethod: 'credit_card' })).body.orderId);
-        assert.deepEqual([row.convenience_fee, row.total_amount, row.tax_amount], ['7.00', '306.00', '16.32']);
+        assert.deepEqual([row.convenience_fee, row.total_amount, row.tax_amount], ['10.00', '309.00', '16.78']);
     });
 
     it('treats a checkout without a method as UPI, refuses unknown methods, and charges no fee on cash on delivery', async () => {

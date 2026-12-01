@@ -56,7 +56,7 @@ const ALLOWED_GATEWAYS = ['phonepe', 'cod'];
 // and net banking are free; net banking is also the free way to pay above
 // the banks' UPI limits. src/lib/payment-fees.ts shows the same rates at
 // checkout, and PhonePe is told to offer only the chosen method.
-export const PAYMENT_FEE_BPS = Object.freeze({ upi: 0, net_banking: 0, debit_card: 150, credit_card: 250 });
+export const PAYMENT_FEE_BPS = Object.freeze({ upi: 0, net_banking: 0, debit_card: 150, credit_card: 350 });
 export const convenienceFeePaise = (basePaise, method) =>
     Math.round((basePaise * (PAYMENT_FEE_BPS[method] ?? 0)) / 1_000_000) * 100;
 const MAX_LINE_ITEMS = 50;
