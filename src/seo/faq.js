@@ -46,7 +46,7 @@ export const FAQ = [
     },
     {
         q: "How much is shipping?",
-        a: `₹${FACTS.shippingOnlineInr} per order when you pay online, or ₹${FACTS.shippingCodInr} with cash on delivery. Any order that includes a 3D printer ships free.`,
+        a: `₹${FACTS.shippingOnlineInr} per order when you pay online, or ₹${FACTS.shippingCodInr} with cash on delivery. Any order that includes a 3D printer ships free, and so does an order with a printer accessory paid online.`,
     },
     {
         q: "Do prices include GST?",

@@ -71,7 +71,7 @@ const ROWS: { term: string; detail: ReactNode }[] = [
     },
     {
         term: "Shipping",
-        detail: <><Fig>{formatINR(FACTS.shippingOnlineInr)}</Fig> per order paid online. <Fig>Free</Fig> on any order with a 3D printer.</>,
+        detail: <><Fig>{formatINR(FACTS.shippingOnlineInr)}</Fig> per order paid online. <Fig>Free</Fig> on any order with a 3D printer or a printer accessory.</>,
     },
     {
         term: "If it's wrong",

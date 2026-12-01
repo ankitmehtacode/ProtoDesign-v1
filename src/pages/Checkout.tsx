@@ -414,7 +414,8 @@ const Checkout = () => {
                                 {loading ? (
                                     <><Loader2 className="w-5 h-5 mr-2 animate-spin" /> Finalizing...</>
                                 ) : (
-                                    `Complete Payment`
+                                    // IMPS and cash on delivery place the order now and are paid later.
+                                    selectedGateway === 'imps' || selectedGateway === 'cod' ? 'Place order' : `Pay ${formatINR(finalTotal)}`
                                 )}
                             </Button>
 

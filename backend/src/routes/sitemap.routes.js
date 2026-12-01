@@ -1,6 +1,7 @@
 import express from 'express';
 import db from '../config/database.js';
 import { festivalPrice, schedule } from '../services/festival.js';
+import { ACCESSORY_CATEGORY, ONLINE_SHIPPING_PAISE, PRINTER_CATEGORY } from '../services/order.service.js';
 
 const festivalWindow = (id) => {
     const s = schedule.sales.find((x) => x.id === id);
@@ -78,9 +79,10 @@ ${urls.join('\n')}
 // Prices and availability come from the same rows the product pages render, so
 // the feed and each page's Product structured data always agree.
 
-const PRINTER_CATEGORY = '3d_printer';
-// Mirrors ONLINE_SHIPPING_PAISE in order.service.js: printers ship free.
-const SHIPPING_INR = { [PRINTER_CATEGORY]: '0.00', default: '199.00' };
+// The online shipping rule from order.service.js, so the feed cannot drift from
+// checkout (Merchant Center disapproves items whose shipping does not match):
+// printers and accessories ship free, anything else pays ONLINE_SHIPPING_PAISE.
+const SHIPPING_INR = { [PRINTER_CATEGORY]: '0.00', [ACCESSORY_CATEGORY]: '0.00', default: (ONLINE_SHIPPING_PAISE / 100).toFixed(2) };
 const PRODUCT_TYPES = {
     '3d_printer': '3D Printers', filament: '3D Printer Filament', resin: '3D Printer Resin',
     '3dprintables': '3D Printed Products', accessory: '3D Printer Accessories', spare_part: '3D Printer Spare Parts',
