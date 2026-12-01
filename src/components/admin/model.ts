@@ -148,7 +148,8 @@ export const MAIN_CATEGORIES = [
 ];
 
 export const SUB_CATEGORIES: Record<string, string[]> = {
-    "3d_printer": ["FDM", "SLA", "Metal", "3D Pen", "Others"],
+    // "Wash & Cure" must read exactly so: the Printers page filter matches on that text.
+    "3d_printer": ["FDM", "SLA", "Metal", "3D Pen", "Wash & Cure", "Others"],
     filament: ["ABS", "PETG", "PLA", "Carbon Fiber", "Nylon Fiber", "Others"],
     resin: ["Standard", "Water-Washable", "Tough", "Others"],
 };
