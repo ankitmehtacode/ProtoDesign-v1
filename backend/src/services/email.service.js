@@ -101,6 +101,74 @@ export function refundEmail(fullName, order) {
     return { subject: `Refund of ${amount} initiated for order ${ref}`, text, html };
 }
 
+/**
+ * The shop's Google Business Profile "write a review" link. Public, not a
+ * secret. Every delivered order gets it: Google forbids asking only the
+ * customers you expect to be happy ("review gating") and offering anything in
+ * return for a review, so keep it unconditional and without incentives.
+ */
+export const GOOGLE_REVIEW_URL = '';
+
+const STATUS_COPY = {
+    shipped: { subject: '📦 Your Order has Shipped!', message: 'Great news! Your items are on the way. They should arrive soon.' },
+    delivered: { subject: '🎉 Your Order has been Delivered!', message: 'Your order has been marked as delivered. We hope you enjoy your prints!' },
+    cancelled: { subject: '⚠️ Order Cancellation Notice', message: 'Your order has been cancelled. If you did not request this, please contact support.' },
+};
+
+/**
+ * The email a customer gets when an admin moves their order to shipped,
+ * delivered or cancelled (orders.routes.js PUT /:id); null for other statuses.
+ * The delivered one also asks for a Google review, once, with the link.
+ */
+export function orderStatusEmail(fullName, orderId, status) {
+    const copy = STATUS_COPY[status];
+    if (!copy) return null;
+    const ordersUrl = `${siteUrl()}/orders`;
+    const askReview = status === 'delivered' && GOOGLE_REVIEW_URL !== '';
+
+    const text = [
+        `Hello ${String(fullName ?? '').trim() || 'there'},`,
+        '',
+        copy.message,
+        '',
+        `Order ID: ${orderId}`,
+        `New status: ${status}`,
+        ...(askReview ? [
+            '',
+            'How did it turn out? If you have a minute, a Google review tells other people what we are like to buy from:',
+            GOOGLE_REVIEW_URL,
+            '',
+            'If anything is wrong with your order, reply to this email and we will sort it out.',
+        ] : []),
+        '',
+        `Your orders: ${ordersUrl}`,
+    ].join('\n');
+
+    const reviewBlock = askReview ? `
+                    <div style="border: 1px solid #ddd; padding: 15px; border-radius: 5px; margin: 20px 0;">
+                        <p style="margin-top: 0;"><strong>How did it turn out?</strong></p>
+                        <p>If you have a minute, a Google review tells other people what we are like to buy from.</p>
+                        <p><a href="${escapeHtml(GOOGLE_REVIEW_URL)}" style="display: inline-block; background: #111; color: #fff; padding: 10px 18px; border-radius: 5px; text-decoration: none;">Review us on Google</a></p>
+                        <p style="margin-bottom: 0; color: #666; font-size: 13px;">If anything is wrong with your order, reply to this email and we will sort it out.</p>
+                    </div>` : '';
+
+    const html = `
+                <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+                    <h2 style="color: #333;">Hello ${escapeHtml(String(fullName ?? '').trim() || 'there')},</h2>
+                    <p>${copy.message}</p>
+
+                    <div style="background: #f4f4f4; padding: 15px; border-radius: 5px; margin: 20px 0;">
+                        <strong>Order ID:</strong> ${escapeHtml(orderId)}<br/>
+                        <strong>New Status:</strong> <span style="text-transform: capitalize; color: #007bff;">${status}</span>
+                    </div>
+${reviewBlock}
+                    <p>Track your order status in your <a href="${ordersUrl}">Dashboard</a>.</p>
+                </div>
+            `;
+
+    return { subject: `${copy.subject} #${orderId.slice(0, 8)}`, text, html };
+}
+
 export const emailService = {
     /**
      * Send Welcome Email
@@ -196,40 +264,11 @@ export const emailService = {
         });
     },
 
+    /** Sends orderStatusEmail(); nothing for a status that has no email. */
     async sendOrderStatusEmail(email, fullName, orderId, status) {
-        const subjectMap = {
-            'shipped': '📦 Your Order has Shipped!',
-            'delivered': '🎉 Your Order has been Delivered!',
-            'cancelled': '⚠️ Order Cancellation Notice'
-        };
-
-        const messageMap = {
-            'shipped': 'Great news! Your items are on the way. They should arrive soon.',
-            'delivered': 'Your order has been marked as delivered. We hope you enjoy your prints!',
-            'cancelled': 'Your order has been cancelled. If you did not request this, please contact support.'
-        };
-
-        if (!subjectMap[status]) return; // Don't send emails for 'processing' or 'pending' updates
-
-        const mailOptions = {
-            from: `"ProtoDesign Updates" <${process.env.EMAIL_USER}>`,
-            to: email,
-            subject: `${subjectMap[status]} #${orderId.slice(0, 8)}`,
-            html: `
-                <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-                    <h2 style="color: #333;">Hello ${escapeHtml(fullName)},</h2>
-                    <p>${messageMap[status]}</p>
-                    
-                    <div style="background: #f4f4f4; padding: 15px; border-radius: 5px; margin: 20px 0;">
-                        <strong>Order ID:</strong> ${orderId}<br/>
-                        <strong>New Status:</strong> <span style="text-transform: capitalize; color: #007bff;">${status}</span>
-                    </div>
-
-                    <p>Track your order status in your <a href="${siteUrl()}/orders">Dashboard</a>.</p>
-                </div>
-            `
-        };
-        return transporter.sendMail(mailOptions);
+        const mail = orderStatusEmail(fullName, orderId, status);
+        if (!mail) return;
+        return transporter.sendMail({ from: `"ProtoDesign Updates" <${process.env.EMAIL_USER}>`, to: email, ...mail });
     },
 
     /** Sends refundEmail(). */

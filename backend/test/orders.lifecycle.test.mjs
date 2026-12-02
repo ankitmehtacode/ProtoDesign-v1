@@ -23,7 +23,7 @@ process.env.PHONEPE_WEBHOOK_PASSWORD = 'hook-pass';
 const { default: db, pgp } = await import('../src/config/database.js');
 const orders = await import('../src/services/order.service.js');
 const { phonePeService } = await import('../src/services/phonepe.service.js');
-const { emailService, refundEmail } = await import('../src/services/email.service.js');
+const { emailService, refundEmail, orderStatusEmail, GOOGLE_REVIEW_URL } = await import('../src/services/email.service.js');
 const festival = await import('../src/services/festival.js');
 const { TEST_SALES } = await import('./helpers/festival-schedule.mjs');
 festival.schedule.sales = TEST_SALES;
@@ -906,6 +906,39 @@ describe('refund email', () => {
         assert.doesNotMatch(mail.html, /<img/);
         assert.match(mail.html, /&lt;img\/src=x\/onerror=alert\(1\)&gt;/);
         assert.match(refundEmail('', order).text, /^Hi there,/);
+    });
+});
+
+describe('order status email', () => {
+    const id = 'ab12cd34-0000-4000-8000-000000000000';
+
+    it('has a real Google review link to send', () => {
+        assert.match(GOOGLE_REVIEW_URL, /^https:\/\/(g\.page\/r\/|search\.google\.com\/local\/writereview\?placeid=)/);
+    });
+
+    it('asks every delivered customer for a Google review, and offers help', () => {
+        const mail = orderStatusEmail('Asha Rao', id, 'delivered');
+        assert.equal(mail.subject, '🎉 Your Order has been Delivered! #ab12cd34');
+        for (const part of [mail.text, mail.html]) {
+            assert.ok(part.includes(GOOGLE_REVIEW_URL));
+            assert.match(part, /reply to this email/);
+            // No incentive for a review: Google's policy, and India's fake-review rules.
+            assert.doesNotMatch(part, /discount|coupon|free|% off|reward/i);
+        }
+    });
+
+    it('asks for a review only once the order is delivered', () => {
+        for (const status of ['shipped', 'cancelled']) {
+            const mail = orderStatusEmail('Asha', id, status);
+            assert.ok(!mail.text.includes('Google review') && !mail.html.includes('Review us on Google'), status);
+        }
+        assert.equal(orderStatusEmail('Asha', id, 'processing'), null);
+    });
+
+    it('cannot be used to inject markup through a customer name', () => {
+        const mail = orderStatusEmail('<img/src=x/onerror=alert(1)>', id, 'delivered');
+        assert.doesNotMatch(mail.html, /<img/);
+        assert.match(orderStatusEmail('', id, 'shipped').text, /^Hello there,/);
     });
 });
 
