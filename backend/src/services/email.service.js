@@ -107,7 +107,7 @@ export function refundEmail(fullName, order) {
  * customers you expect to be happy ("review gating") and offering anything in
  * return for a review, so keep it unconditional and without incentives.
  */
-export const GOOGLE_REVIEW_URL = '';
+export const GOOGLE_REVIEW_URL = 'https://search.google.com/local/writereview?placeid=ChIJ643IVDv_YjkRh9SvA6SiUTA';
 
 const STATUS_COPY = {
     shipped: { subject: '📦 Your Order has Shipped!', message: 'Great news! Your items are on the way. They should arrive soon.' },
