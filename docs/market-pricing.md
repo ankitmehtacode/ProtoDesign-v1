@@ -44,9 +44,9 @@ For each printer whose rule is `follow` (`decideFollow` in `engine.js`):
   stops counting and is reported as failing; remove and re-add it once checked.
 - A **rise** applies on that run, with no confirmation and no cap: an offer that
   ended must stop being sold at the offer price.
-- A **drop** up to 10% applies once two runs agree (15 minutes); a bigger
-  drop waits for an admin, unless it returns to a price we sold at in the last
-  48 hours (the cheaper seller was briefly out of stock and is back).
+- A **drop** up to 10% applies once two runs agree (15 minutes). A bigger drop
+  also applies with no admin, once three runs in a row read the same price
+  (30 minutes), so a typo or glitch on a seller's page is gone before it counts.
 - **No seller has it**, counting only readings from the last 45 minutes (3 checks): our stock goes to 0 and the old
   figure is kept in `price_rules.held_stock`. Units from an order cancelled
   meanwhile join the hold. When a seller restocks, the held stock is added back, but

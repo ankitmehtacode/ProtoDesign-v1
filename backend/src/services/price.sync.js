@@ -23,7 +23,7 @@
 import db from '../config/database.js';
 import { requestSiteRebuild } from './site.rebuild.js';
 import { fetchOffer, fetchWooBatch, SOURCES } from './pricing/sources.js';
-import { decide, FOLLOW_RECENT_PRICE_MS } from './pricing/engine.js';
+import { decide } from './pricing/engine.js';
 import { notifyAdmin } from './telegram.service.js';
 
 export const PRICE_SYNC_EVENT_SOURCE = 'protodesign.price-sync';
@@ -237,10 +237,6 @@ async function evaluateProduct(productId, { autoApply, now }) {
     const listings = await db.any(
         `SELECT l.id, l.source_key, l.url, l.last_price, l.last_regular_price, l.last_in_stock, l.last_checked_at
            FROM price_listings l WHERE l.product_id = $1 AND l.enabled ORDER BY l.source_key, l.id`, [productId]);
-    const recent = product.mode === 'follow' ? await db.one(
-        `SELECT MIN(old_price) AS low FROM price_changes
-          WHERE product_id = $1 AND status = 'applied' AND created_at > NOW() - make_interval(secs => $2)`,
-        [productId, FOLLOW_RECENT_PRICE_MS / 1000]) : null;
 
     const offers = listings.map((l) => ({
         listingId: l.id, source: SOURCES[l.source_key]?.name ?? l.source_key, url: l.url,
@@ -252,7 +248,7 @@ async function evaluateProduct(productId, { autoApply, now }) {
     };
     const current = num(product.price);
     const d = decide({
-        current, ourStock: product.stock ?? 0, rule, offers, now, recentLow: num(recent?.low),
+        current, ourStock: product.stock ?? 0, rule, offers, now,
         pending: product.pending_target ? { target: num(product.pending_target), since: product.pending_since ?? new Date(0) } : null,
     });
 
@@ -278,7 +274,12 @@ async function evaluateProduct(productId, { autoApply, now }) {
     }
 
     if (d.action === 'wait') {
-        await db.none(`UPDATE price_rules SET pending_target = $2, pending_since = $3, updated_at = NOW() WHERE product_id = $1`,
+        // pending_since is when this target was FIRST seen: kept while it holds,
+        // so a confirmation can require it over several runs.
+        await db.none(
+            `UPDATE price_rules SET pending_target = $2,
+                    pending_since = CASE WHEN pending_target IS DISTINCT FROM $2::numeric THEN $3 ELSE pending_since END,
+                    updated_at = NOW() WHERE product_id = $1`,
             [productId, d.target, now]);
         return { action: 'wait', slug: slugIfChanged };
     }

@@ -153,13 +153,15 @@ describe("'follow' mode: resell at the supplier's price, only while they have it
         assert.deepEqual([follow({ offers: [wol(60000)] }).action], ['apply']);
     });
 
-    it('needs two matching readings for a drop, and an admin for a drop over 10%', () => {
+    it('needs two matching readings for a drop, and three for a drop over 10%, never an admin', () => {
         assert.equal(follow({ current: 30899, offers: [wol(29999)] }).action, 'wait');
-        const pending = { target: 29999, since: ago(5 * 60_000) };
-        assert.deepEqual([follow({ current: 30899, offers: [wol(29999)], pending }).action], ['apply']);
-        assert.deepEqual([follow({ current: 30899, offers: [wol(26133)] }).action, follow({ current: 30899, offers: [wol(26133)] }).reason], ['review', 'exceeds_step']);
+        assert.equal(follow({ current: 30899, offers: [wol(29999)], pending: { target: 29999, since: ago(15 * 60_000) } }).action, 'apply');
+        const big = (since) => follow({ current: 30899, offers: [wol(26133)], pending: since === null ? null : { target: 26133, since: ago(since) } });
+        assert.deepEqual([big(null).action, big(15 * 60_000).action], ['wait', 'wait']);
+        assert.deepEqual([big(30 * 60_000).action, big(30 * 60_000).reason], ['apply', 'confirmed_large_drop']);
+        // A different price seen before does not count towards this one.
+        assert.equal(follow({ current: 30899, offers: [wol(26133)], pending: { target: 25000, since: ago(60 * 60_000) } }).action, 'wait');
     });
-
     it('matches the supplier to the rupee: no deadband', () => {
         assert.equal(follow({ current: 30899, offers: [wol(30899)] }).action, 'noop');
         assert.equal(follow({ current: 30899, offers: [wol(30950)] }).action, 'apply');
@@ -194,11 +196,4 @@ describe("'follow' mode: resell at the supplier's price, only while they have it
         assert.equal(follow({ current: 50999, offers: [a, b] }).wasPrice, null);
     });
 
-    it('lets the price fall back to one we sold at recently without an admin', () => {
-        // The cheaper seller was briefly out of stock, so we rose 26133 -> 30899; it is back.
-        const back = follow({ current: 30899, offers: [wol(26133)], recentLow: 26133 });
-        assert.deepEqual([back.action, back.reason], ['wait', 'awaiting_confirmation']);
-        const lower = follow({ current: 30899, offers: [wol(25000)], recentLow: 26133 });
-        assert.deepEqual([lower.action, lower.reason], ['review', 'exceeds_step']);
-    });
 });
