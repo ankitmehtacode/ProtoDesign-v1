@@ -24,6 +24,7 @@ import db from '../config/database.js';
 import { requestSiteRebuild } from './site.rebuild.js';
 import { fetchOffer, fetchWooBatch, SOURCES } from './pricing/sources.js';
 import { decide } from './pricing/engine.js';
+import { notifyAdmin } from './telegram.service.js';
 
 export const PRICE_SYNC_EVENT_SOURCE = 'protodesign.price-sync';
 
@@ -31,7 +32,12 @@ const HOST_SPACING_MS = 1000;
 // Must exceed the 8 s request timeout, or a slow storefront can run Lambda out of time.
 const STOP_WHEN_REMAINING_MS = 10_000;
 const MAX_LISTINGS_PER_RUN = 40;
+// Consecutive failed reads (15 minutes at one run per 5) before an admin is told.
+// A 'follow' printer goes out of stock after 2 hours unread (FOLLOW_MAX_AGE_MS).
 const FAILURE_ALERT_AT = 3;
+// The site rebuild request (site.rebuild.js) may take up to 12 s; it must fit
+// in what is left of Lambda's 20 s, or the new prices never reach the prerendered pages.
+const KEEP_FOR_REBUILD_MS = 13_000;
 const HISTORY_KEEP_DAYS = 180;
 // A queued change was computed from market data of that day; approving it long
 // after would apply a stale number.
@@ -77,8 +83,10 @@ async function recordOutcome(listing, res) {
     const row = await db.oneOrNone(
         `UPDATE price_listings SET last_attempt_at = NOW(), last_error = $2, failures = failures + 1
          WHERE id = $1 RETURNING failures`, [listing.id, message]);
-    log(row?.failures === FAILURE_ALERT_AT ? 'price_listing_failing' : 'price_listing_failed',
+    const alerting = row?.failures === FAILURE_ALERT_AT;
+    log(alerting ? 'price_listing_failing' : 'price_listing_failed',
         { listingId: listing.id, source: listing.source_key, error: message, failures: row?.failures });
+    return alerting ? { url: listing.url, error: message } : null;
 }
 
 /** Reads one listing and stores the outcome. Never throws: failure is recorded on the row and logged. */
@@ -89,8 +97,8 @@ export async function refreshListing(listing, fetchImpl) {
     } catch (err) {
         res = { ok: false, error: String(err.message ?? err) };
     }
-    await recordOutcome(listing, res);
-    return res;
+    const failing = await recordOutcome(listing, res);
+    return { ...res, failing };
 }
 
 /**
@@ -110,8 +118,8 @@ async function refreshStale(fetchImpl, remainingMs, spacingMs) {
     const bySource = new Map();
     for (const l of listings) bySource.set(l.source_key, [...(bySource.get(l.source_key) ?? []), l]);
     const touched = new Set();
-    const stats = { read: 0, failed: 0 };
-    const count = (res) => (res.ok ? stats.read++ : stats.failed++);
+    const stats = { read: 0, failed: 0, failing: [] };
+    const count = (res, failing) => { if (res.ok) stats.read++; else stats.failed++; if (failing) stats.failing.push(failing); };
 
     await Promise.all([...bySource.entries()].map(async ([sourceKey, group]) => {
         const source = SOURCES[sourceKey];
@@ -120,50 +128,80 @@ async function refreshStale(fetchImpl, remainingMs, spacingMs) {
             const results = await fetchWooBatch(sourceKey, group, fetchImpl);
             for (const listing of group) {
                 const res = results.get(listing.id) ?? { ok: false, error: 'not read' };
-                await recordOutcome(listing, res);
-                count(res);
+                count(res, await recordOutcome(listing, res));
                 touched.add(listing.product_id);
             }
             return;
         }
         for (const listing of group.slice(0, MAX_LISTINGS_PER_RUN)) {
             if (remainingMs() < STOP_WHEN_REMAINING_MS) return;
-            count(await refreshListing(listing, fetchImpl));
+            const res = await refreshListing(listing, fetchImpl);
+            count(res, res.failing);
             touched.add(listing.product_id);
             await sleep(spacingMs);
         }
     }));
-    return { touched: [...touched], ...stats };
+    // Shuffled, so a run cut short by the time budget does not starve the same printers every time.
+    const order = [...touched].sort(() => Math.random() - 0.5);
+    return { touched: order, ...stats };
 }
 
 /**
  * 'follow' rules: the supplier's availability is ours. Sold out there -> stock 0
- * here, remembering what we had; back in stock there -> that stock restored.
- * Only touches stock this job zeroed, so an admin's own stock edit wins.
+ * here, with what we had kept in price_rules.held_stock; back in stock there ->
+ * held_stock added back. Stock that reappears during a hold (a cancelled order
+ * hands its units back) joins the hold instead of going on sale. An admin's
+ * stock edit clears the hold (products.routes.js), so their figure is the one held next.
+ * Locks products before price_rules, the order every other writer uses.
  * @returns {Promise<boolean>} whether the product's stock changed
  */
 async function followStock(productId, supplierInStock) {
     return db.tx(async (t) => {
-        const r = await t.oneOrNone(
-            `SELECT r.held_stock, p.stock FROM price_rules r JOIN products p ON p.id = r.product_id
-              WHERE r.product_id = $1 FOR UPDATE`, [productId]);
+        const p = await t.oneOrNone(`SELECT stock FROM products WHERE id = $1 FOR UPDATE`, [productId]);
+        const r = p && await t.oneOrNone(`SELECT held_stock FROM price_rules WHERE product_id = $1 FOR UPDATE`, [productId]);
         if (!r) return false;
         if (!supplierInStock) {
-            if (r.held_stock !== null || !(r.stock > 0)) return false;
-            await t.none(`UPDATE price_rules SET held_stock = $2, updated_at = NOW() WHERE product_id = $1`, [productId, r.stock]);
+            if (!(p.stock > 0)) return false;
+            const held = (r.held_stock ?? 0) + p.stock;
+            await t.none(`UPDATE price_rules SET held_stock = $2, updated_at = NOW() WHERE product_id = $1`, [productId, held]);
             await t.none(`UPDATE products SET stock = 0, updated_at = NOW() WHERE id = $1`, [productId]);
-            log('price_follow_out_of_stock', { productId, heldStock: r.stock });
+            log('price_follow_out_of_stock', { productId, heldStock: held });
             return true;
         }
-        if (r.held_stock === null) return false;
-        await t.none(`UPDATE price_rules SET held_stock = NULL, updated_at = NOW() WHERE product_id = $1`, [productId]);
-        // Restored only if still the 0 we set: an admin who changed it meanwhile wins.
-        const restored = r.stock === 0
-            ? await t.oneOrNone(`UPDATE products SET stock = $2, updated_at = NOW() WHERE id = $1 AND stock = 0 RETURNING id`, [productId, r.held_stock])
-            : null;
-        log('price_follow_back_in_stock', { productId, restoredStock: restored ? r.held_stock : null });
-        return Boolean(restored);
+        return releaseHeld(t, productId, r.held_stock);
     });
+}
+
+/** Gives held stock back. The caller holds the products and price_rules row locks. */
+async function releaseHeld(t, productId, heldStock) {
+    if (heldStock === null) return false;
+    await t.none(`UPDATE price_rules SET held_stock = NULL, updated_at = NOW() WHERE product_id = $1`, [productId]);
+    await t.none(`UPDATE products SET stock = COALESCE(stock, 0) + $2, updated_at = NOW() WHERE id = $1`, [productId, heldStock]);
+    log('price_follow_back_in_stock', { productId, restoredStock: heldStock });
+    return true;
+}
+
+/**
+ * A hold only makes sense while the product follows a seller. One left by a
+ * rule changed to another mode, a revert, or an unlinked listing is given back here.
+ * @returns {Promise<string[]>} slugs whose stock came back
+ */
+async function releaseOrphanedHolds() {
+    const rows = await db.any(
+        `SELECT r.product_id FROM price_rules r
+          WHERE r.held_stock IS NOT NULL
+            AND (r.mode <> 'follow'
+                 OR NOT EXISTS (SELECT 1 FROM price_listings l WHERE l.product_id = r.product_id AND l.enabled))`);
+    const slugs = [];
+    for (const { product_id: productId } of rows) {
+        const slug = await db.tx(async (t) => {
+            const p = await t.oneOrNone(`SELECT slug FROM products WHERE id = $1 FOR UPDATE`, [productId]);
+            const r = await t.oneOrNone(`SELECT held_stock, mode FROM price_rules WHERE product_id = $1 FOR UPDATE`, [productId]);
+            return p && r && await releaseHeld(t, productId, r.held_stock) ? p.slug : null;
+        });
+        if (slug) slugs.push(slug);
+    }
+    return slugs;
 }
 
 /** 'follow' rules: the struck "was" price is the supplier's own pre-sale price, or none. */
@@ -209,11 +247,12 @@ async function evaluateProduct(productId, { autoApply, now }) {
     }
 
     // 'follow': availability and the "was" price come from the supplier too.
+    const follow = rule.mode === 'follow' && autoApply;
     let pageChanged = false;
-    if (rule.mode === 'follow' && autoApply && (d.action === 'out_of_stock' || d.reference)) {
-        pageChanged = await followStock(productId, d.action !== 'out_of_stock');
-        if (d.reference && await followCompareAt(productId, d.reference.regularPrice, d.target)) pageChanged = true;
-    }
+    if (follow && d.action === 'out_of_stock') pageChanged = await followStock(productId, false);
+    if (follow && d.reference && await followCompareAt(productId, d.reference.regularPrice, d.target)) pageChanged = true;
+    // Back on sale only once our price is no lower than the seller's: a rise is applied first, below.
+    if (follow && d.reference && !(d.target > current) && await followStock(productId, true)) pageChanged = true;
     const slugIfChanged = pageChanged ? product.slug : null;
 
     if (d.action === 'out_of_stock') {
@@ -246,6 +285,7 @@ async function evaluateProduct(productId, { autoApply, now }) {
     if (d.action === 'apply' && autoApply) {
         const ok = await db.tx((t) => applyPrice(t, { productId, expectedOld: current, newPrice: d.target, reference, reason: detail }));
         if (!ok) { log('price_changed_concurrently', { productId }); return { action: 'skip', slug: slugIfChanged }; }
+        if (follow) await followStock(productId, true);
         return { action: 'applied', slug: product.slug };
     }
 
@@ -287,9 +327,15 @@ export async function runPriceSync({
         const refreshed = await refreshStale(fetchImpl, remainingMs, hostSpacingMs);
         summary.read = refreshed.read;
         summary.failed = refreshed.failed;
+        if (refreshed.failing.length > 0) {
+            const [first] = refreshed.failing;
+            await notifyAdmin(`Price sync: ${refreshed.failing.length} seller page(s) could not be read ${FAILURE_ALERT_AT} times in a row `
+                + `(${first.url}: ${first.error}). Printers that follow a seller show out of stock after 2 hours without a reading.`);
+        }
+        appliedSlugs.push(...await releaseOrphanedHolds());
 
         for (const productId of refreshed.touched) {
-            if (remainingMs() < STOP_WHEN_REMAINING_MS / 2) break;
+            if (remainingMs() < KEEP_FOR_REBUILD_MS) break;
             const res = await evaluateProduct(productId, { autoApply, now });
             if (res.slug) appliedSlugs.push(res.slug);
             if (res.action === 'applied') summary.applied++;

@@ -16,4 +16,3 @@ No people in either crop: the Diwali photo's corner with a hand was cropped out.
 
 | File | Made by | Notes |
 | --- | --- | --- |
-| black-friday-poster.webp, black-friday-poster-640.webp | Generated for ProtoDesign with ChatGPT image generation on 2026-12-02 | Vintage Indian matchbox-label style; every word checked against the sale (black-friday-2026: up to 25% off, ends 12 Dec). 1200 px and 640 px WebP from the 1536×1024 original. |

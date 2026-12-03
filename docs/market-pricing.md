@@ -37,13 +37,22 @@ WOL3D listing in one batched Store API request, then for each printer whose rule
 is `follow` (`decideFollow` in `engine.js`):
 
 - Our price = WOL3D's price (offset 0), to the rupee.
-- A **rise** applies on that run, with no confirmation: an offer that ended must
-  stop being sold at the offer price. Over 50% it waits for an admin (likely a typo).
+- A **rise** applies on that run, with no confirmation and no cap: an offer that
+  ended must stop being sold at the offer price.
 - A **drop** up to 10% applies once two runs agree (about 10 minutes); a bigger
   drop waits for an admin.
 - WOL3D **sold out** (or unreadable for 2 hours): our stock goes to 0 and the old
-  figure is kept in `price_rules.held_stock`; when WOL3D restocks it comes back,
-  unless an admin changed the stock meanwhile.
+  figure is kept in `price_rules.held_stock`. Units from an order cancelled
+  meanwhile join the hold. When WOL3D restocks, the held stock is added back, but
+  only once our price is no lower than WOL3D's. An admin's own stock edit clears
+  the hold (their figure is what gets held next). A hold left by a rule that no
+  longer follows a seller (mode changed, a change reverted, the listing removed)
+  is given back on the next run.
+- A printer we have at stock 0 when WOL3D sells out has nothing held, so it stays
+  at 0 when WOL3D restocks.
+- 15 minutes of failed reads sends a Telegram alert to the admins.
+- Reverting an applied change switches the rule to `review`, so the printer stops
+  following WOL3D until it is set back to `follow`.
 - The struck "was" price is WOL3D's own pre-sale price, or none.
 - Festival sales must not list a `follow` printer (see `festival.js`): its price
   already includes the seller's sale, and a fixed sale price would outlive it.

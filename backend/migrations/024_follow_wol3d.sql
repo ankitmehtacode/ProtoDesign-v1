@@ -16,16 +16,27 @@
 -- deploying the code. Nothing changes a price until the stack runs with
 -- PriceSyncAutoApply=true: until then the job only proposes changes.
 --
+-- Before changing anything it copies what it will change into
+-- price_follow_backup_024: each linked printer's price, stock, "was" price and
+-- its previous price rule (NULL columns = it had none).
+--
 -- Rollback (deploy the previous code first):
---   UPDATE products p SET stock = r.held_stock FROM price_rules r
---    WHERE r.product_id = p.id AND r.held_stock IS NOT NULL AND p.stock = 0;
---   UPDATE price_rules SET mode = 'review', held_stock = NULL WHERE mode = 'follow';
+--   UPDATE products p SET stock = p.stock + r.held_stock FROM price_rules r
+--    WHERE r.product_id = p.id AND r.held_stock IS NOT NULL;
+--   DELETE FROM price_rules r USING price_follow_backup_024 b WHERE r.product_id = b.product_id AND b.rule_mode IS NULL;
+--   UPDATE price_rules r SET mode = b.rule_mode, offset_pct = b.rule_offset_pct, min_price = b.rule_min_price,
+--          max_price = b.rule_max_price, pending_target = NULL, pending_since = NULL
+--     FROM price_follow_backup_024 b WHERE r.product_id = b.product_id AND b.rule_mode IS NOT NULL;
 --   DELETE FROM price_listings WHERE source_key = 'wol3d';
 --   ALTER TABLE price_rules DROP CONSTRAINT price_rules_mode_check;
 --   ALTER TABLE price_rules ADD CONSTRAINT price_rules_mode_check CHECK (mode IN ('auto', 'review', 'off'));
 --   ALTER TABLE price_rules DROP COLUMN held_stock;
 --   ALTER TABLE price_listings DROP COLUMN last_regular_price;
--- Applied price changes keep old_price in price_changes, for restoring by hand.
+-- Prices and "was" prices are NOT put back by the above, on purpose: the old
+-- ones are the stale offer prices this replaces. To restore them anyway:
+--   UPDATE products p SET price = b.price, compare_at_price = b.compare_at_price
+--     FROM price_follow_backup_024 b WHERE p.id = b.product_id;
+-- Then: DROP TABLE price_follow_backup_024;
 
 BEGIN;
 
@@ -92,6 +103,13 @@ INSERT INTO wol3d_links (product_id, url) VALUES
     ('cbc693da-3ad6-46cd-873a-de17f85f62d5', 'https://wol3d.com/product/bambu-lab-p1s-combo-3d-printer/')  -- Bambu Lab P1S Combo 3d Printer <- WOL3D: Bambu Lab P1S Combo 3D Printer
 ;
 
+CREATE TABLE IF NOT EXISTS price_follow_backup_024 AS
+SELECT p.id AS product_id, p.price, p.stock, p.compare_at_price,
+       r.mode AS rule_mode, r.offset_pct AS rule_offset_pct, r.min_price AS rule_min_price, r.max_price AS rule_max_price,
+       NOW() AS saved_at
+  FROM wol3d_links w JOIN products p ON p.id = w.product_id
+  LEFT JOIN price_rules r ON r.product_id = p.id;
+
 -- Only products that exist here (a test or local database may have none of them).
 INSERT INTO price_listings (product_id, source_key, url)
 SELECT w.product_id, 'wol3d', w.url FROM wol3d_links w JOIN products p ON p.id = w.product_id
@@ -99,7 +117,8 @@ ON CONFLICT (product_id, url) DO NOTHING;
 
 INSERT INTO price_rules (product_id, mode, offset_pct)
 SELECT w.product_id, 'follow', 0 FROM wol3d_links w JOIN products p ON p.id = w.product_id
-ON CONFLICT (product_id) DO UPDATE SET mode = 'follow', offset_pct = 0,
+-- Old min/max prices are cleared: they would hold our price under the seller's.
+ON CONFLICT (product_id) DO UPDATE SET mode = 'follow', offset_pct = 0, min_price = NULL, max_price = NULL,
     pending_target = NULL, pending_since = NULL, updated_at = NOW();
 
 COMMIT;

@@ -149,8 +149,8 @@ describe("'follow' mode: resell at the supplier's price, only while they have it
         assert.deepEqual([d.action, d.reason, d.target], ['apply', 'supplier_rise', 30899]);
     });
 
-    it('asks an admin about a rise over 50%, which looks like a typo', () => {
-        assert.deepEqual([follow({ offers: [wol(40000)] }).action, follow({ offers: [wol(40000)] }).reason], ['review', 'rise_too_large']);
+    it('applies even a very large rise: the owner chose rises to apply on their own', () => {
+        assert.deepEqual([follow({ offers: [wol(60000)] }).action], ['apply']);
     });
 
     it('needs two matching readings for a drop, and an admin for a drop over 10%', () => {

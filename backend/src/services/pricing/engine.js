@@ -107,7 +107,6 @@ export function decide({ current, ourStock, rule, offers, pending, now }) {
 }
 
 // A rise this large is more likely a typo on the supplier's page than a price.
-export const FOLLOW_MAX_RISE_PCT = 50;
 // Checked every few minutes, so a reading this old means the supplier's page
 // cannot be read: stop selling rather than sell at a price nobody can confirm.
 export const FOLLOW_MAX_AGE_MS = 2 * 3600 * 1000;
@@ -117,8 +116,7 @@ export const FOLLOW_MAX_AGE_MS = 2 * 3600 * 1000;
  *  - The supplier selling out means we cannot get it either: 'out_of_stock'.
  *  - A RISE applies on the next run, with no confirmation: an offer that ended
  *    must stop being sold at the offer price (an order taken at a price the
- *    supplier no longer charges is a loss or a broken promise). Over
- *    FOLLOW_MAX_RISE_PCT it waits for an admin instead.
+ *    supplier no longer charges is a loss or a broken promise).
  *  - A DROP up to MAX_STEP_PCT needs the same target on two runs, like 'auto';
  *    a bigger drop waits for an admin, so a mistaken price cannot sell stock off.
  *  - min_price / max_price still bound the target when an admin sets them.
@@ -148,7 +146,8 @@ export function decideFollow({ current, rule, offers, pending, now }) {
 
     if (target === current) return result('noop', 'matches_supplier');
     const change = pct(current, target);
-    if (change > 0) return change > FOLLOW_MAX_RISE_PCT ? result('review', 'rise_too_large') : result('apply', 'supplier_rise');
+    // Every rise applies at once: selling below the seller's price is the loss this mode prevents.
+    if (change > 0) return result('apply', 'supplier_rise');
     if (-change > MAX_STEP_PCT) return result('review', 'exceeds_step');
     if (pending && now - pending.since <= CONFIRM_WINDOW_MS && pending.target === target) return result('apply', 'confirmed');
     return result('wait', 'awaiting_confirmation');

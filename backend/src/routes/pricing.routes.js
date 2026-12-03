@@ -44,7 +44,7 @@ router.get('/overview', handle(async (req, res) => {
     const now = new Date();
     const [products, listings, pending, recent] = await Promise.all([
         db.any(`SELECT p.id, p.name, p.slug, p.price, p.compare_at_price, p.stock,
-                       r.mode, r.offset_pct, r.min_price, r.max_price, r.scarcity_uplift_pct, r.last_ref_price, r.pending_target
+                       r.mode, r.offset_pct, r.min_price, r.max_price, r.scarcity_uplift_pct, r.last_ref_price, r.pending_target, r.pending_since
                   FROM products p LEFT JOIN price_rules r ON r.product_id = p.id
                  WHERE p.category = $1 AND NOT COALESCE(p.is_archived, false) ORDER BY p.name`, [CATEGORY]),
         db.any(`SELECT l.* FROM price_listings l JOIN products p ON p.id = l.product_id WHERE p.category = $1`, [CATEGORY]),
@@ -73,7 +73,7 @@ router.get('/overview', handle(async (req, res) => {
                 offers: mine.filter((l) => l.enabled && l.price).map((l) => ({
                     listingId: l.id, source: l.source, url: l.url, price: l.price, inStock: l.in_stock === true, checkedAt: l.checked_at,
                 })),
-                pending: p.pending_target ? { target: num(p.pending_target) } : null,
+                pending: p.pending_target ? { target: num(p.pending_target), since: p.pending_since ?? new Date(0) } : null,
             });
             preview = { action: d.action, target: d.target, reason: d.reason, flags: d.flags,
                         reference: d.reference && { source: d.reference.source, url: d.reference.url, price: d.reference.price } };

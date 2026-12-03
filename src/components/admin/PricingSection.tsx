@@ -60,7 +60,6 @@ const REASONS: Record<string, string> = {
     scarcity_uplift: "scarcity uplift",
     matches_supplier: "same as the seller",
     supplier_rise: "the seller's price went up",
-    rise_too_large: "rises more than 50%: check the seller's page",
     supplier_out_of_stock: "the seller is out of stock, so it shows out of stock here",
     supplier_unreadable: "the seller's page could not be read for 2 hours, so it shows out of stock here",
     no_listing: "no seller linked",
