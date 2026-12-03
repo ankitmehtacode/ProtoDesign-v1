@@ -467,6 +467,21 @@ describe("runPriceSync: 'follow' rules (printers resold from WOL3D)", () => {
         assert.equal(l.last_title, 'A1 Mini');
     });
 
+    it('applies a drop over 10% with no admin, only after three checks 15 minutes apart agree', async () => {
+        const id = await seedPrinter({ price: 30899, stock: 2, mode: 'follow' });
+        await attach(id, 'wol3d', WOL);
+        market[WOL_FEED] = wooSale('a1-mini', 26133, true);
+        const t0 = Date.now();
+        const at = (min) => live({ now: new Date(t0 + min * 60_000) });
+        await at(0);
+        await at(15);
+        assert.equal(await priceOf(id), 30899, 'not after two checks');
+        await at(30);
+        assert.equal(await priceOf(id), 26133);
+        const [c] = await changes(id);
+        assert.deepEqual([c.status, c.reason], ['applied', 'confirmed_large_drop']);
+    });
+
     it('accepts follow as a rule without limits from the admin API', async () => {
         const admin = await seedUser(true);
         const id = await seedPrinter({ mode: 'review' });

@@ -50,8 +50,8 @@ const close = (a, b) => Math.abs(a - b) <= Math.max(a, b) * (DEADBAND_PCT / 100)
  * @returns {{ action: 'noop'|'apply'|'review'|'hold'|'wait', target: number|null, reference: Offer|null,
  *             reason: string, flags: string[], lastRefPrice: number|null }}
  */
-export function decide({ current, ourStock, rule, offers, pending, now, recentLow = null }) {
-    if (rule.mode === 'follow') return decideFollow({ current, rule, offers, pending, now, recentLow });
+export function decide({ current, ourStock, rule, offers, pending, now }) {
+    if (rule.mode === 'follow') return decideFollow({ current, rule, offers, pending, now });
     const flags = [];
     const out = (action, reason, extra = {}) => ({
         action, reason, flags, target: null, reference: null, lastRefPrice: rule.lastRefPrice, ...extra,
@@ -118,19 +118,17 @@ export const FOLLOW_MAX_AGE_MS = 45 * 60 * 1000;
  *    must stop being sold at the offer price (an order taken at a price the
  *    supplier no longer charges is a loss or a broken promise).
  *  - A DROP up to MAX_STEP_PCT needs the same target on two runs, like 'auto';
- *    a bigger drop waits for an admin, so a mistaken price cannot sell stock off,
- *    unless it only returns to a price we sold at within FOLLOW_RECENT_PRICE_MS.
+ *    a bigger drop needs it for FOLLOW_BIG_DROP_SEEN_MS (three runs). No admin:
+ *    the owner chose every change to apply on its own (2026-12-03).
  *  - min_price / max_price still bound the target when an admin sets them.
  * The offset applies as in 'auto' (0 = the supplier's price exactly).
  */
-export const FOLLOW_RECENT_PRICE_MS = 48 * 3600 * 1000;
+// A drop over MAX_STEP_PCT applies with no admin, but only once the same price
+// has been read for this long: three 15-minute checks in a row, so a typo or a
+// page glitch at the seller is corrected before it reaches our price.
+export const FOLLOW_BIG_DROP_SEEN_MS = 25 * 60 * 1000;
 
-/**
- * @param {number|null} [recentLow] lowest price we sold at in the last
- *   FOLLOW_RECENT_PRICE_MS. A drop back to it or above is the cheaper seller
- *   returning, not a mistake, so it needs no admin even if over MAX_STEP_PCT.
- */
-export function decideFollow({ current, rule, offers, pending, now, recentLow = null }) {
+export function decideFollow({ current, rule, offers, pending, now }) {
     const flags = [];
     const out = (action, reason, extra = {}) => ({
         action, reason, flags, target: null, reference: null, lastRefPrice: rule.lastRefPrice, ...extra,
@@ -163,7 +161,10 @@ export function decideFollow({ current, rule, offers, pending, now, recentLow = 
     const change = pct(current, target);
     // Every rise applies at once: selling below the seller's price is the loss this mode prevents.
     if (change > 0) return result('apply', 'supplier_rise');
-    if (-change > MAX_STEP_PCT && !(recentLow > 0 && target >= recentLow)) return result('review', 'exceeds_step');
-    if (pending && now - pending.since <= CONFIRM_WINDOW_MS && pending.target === target) return result('apply', 'confirmed');
+    const seen = pending && pending.target === target && now - pending.since <= CONFIRM_WINDOW_MS ? now - pending.since : null;
+    if (-change > MAX_STEP_PCT) {
+        return seen !== null && seen >= FOLLOW_BIG_DROP_SEEN_MS ? result('apply', 'confirmed_large_drop') : result('wait', 'awaiting_confirmation');
+    }
+    if (seen !== null) return result('apply', 'confirmed');
     return result('wait', 'awaiting_confirmation');
 }

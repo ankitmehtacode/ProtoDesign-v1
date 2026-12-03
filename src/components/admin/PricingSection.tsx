@@ -47,6 +47,7 @@ const REASONS: Record<string, string> = {
     review_mode: "rule is in review mode",
     awaiting_confirmation: "waiting for a second matching check",
     confirmed: "confirmed on two checks",
+    confirmed_large_drop: "a drop over 10%, confirmed on three checks in a row",
     within_deadband: "already within 1% of the market",
     market_out_of_stock: "every trusted seller is out of stock",
     no_fresh_data: "no recent reading from any seller",
