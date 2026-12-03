@@ -38,11 +38,16 @@ Robocraze (Shopify feeds) and 3Idea (the schema.org product data on each page).
 For each printer whose rule is `follow` (`decideFollow` in `engine.js`):
 
 - Our price = the cheapest seller that has it in stock (offset 0), to the rupee.
+  Equal prices are broken by seller name, so the same data always picks the same
+  seller. A page titled as a pre-order does not count as stock.
+- A link whose product name changes (sellers reuse pages for other products)
+  stops counting and is reported as failing; remove and re-add it once checked.
 - A **rise** applies on that run, with no confirmation and no cap: an offer that
   ended must stop being sold at the offer price.
 - A **drop** up to 10% applies once two runs agree (15 minutes); a bigger
-  drop waits for an admin.
-- **No seller has it** (or none could be read for 2 hours): our stock goes to 0 and the old
+  drop waits for an admin, unless it returns to a price we sold at in the last
+  48 hours (the cheaper seller was briefly out of stock and is back).
+- **No seller has it**, counting only readings from the last 45 minutes (3 checks): our stock goes to 0 and the old
   figure is kept in `price_rules.held_stock`. Units from an order cancelled
   meanwhile join the hold. When a seller restocks, the held stock is added back, but
   only once our price is no lower than that seller's. An admin's own stock edit clears
@@ -51,11 +56,15 @@ For each printer whose rule is `follow` (`decideFollow` in `engine.js`):
   is given back on the next run.
 - A printer we have at stock 0 when the sellers sell out has nothing held, so it
   stays at 0 when they restock.
-- 3 failed reads in a row of any seller page (45 minutes) sends a Telegram alert.
+- 2 failed reads in a row of any seller page (30 minutes) sends a Telegram alert.
 - Reverting an applied change switches the rule to `review`, so the printer stops
   following sellers until it is set back to `follow`.
-- The struck "was" price is the cheapest seller's own pre-sale price (WOL3D and
-  Shopify sellers publish one; 3Idea's product data does not), or none.
+- The struck "was" price is the cheapest sellers' own pre-sale price, only when
+  every seller at that price states the same one (WOL3D publishes it; Shopify
+  compare-at prices are not used, being set freely; 3Idea publishes none).
+- The MRP (`max_price`) still caps our price.
+- The job runs in its own Lambda (`PriceSyncFunction`, 120 s, no public URL);
+  the web API keeps its 20 s limit.
 - Festival sales must not list a `follow` printer (see `festival.js`): its price
   already includes the seller's sale, and a fixed sale price would outlive it.
 

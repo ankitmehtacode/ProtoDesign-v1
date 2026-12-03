@@ -61,7 +61,7 @@ const REASONS: Record<string, string> = {
     matches_supplier: "same as the seller",
     supplier_rise: "the seller's price went up",
     supplier_out_of_stock: "the seller is out of stock, so it shows out of stock here",
-    supplier_unreadable: "the seller's page could not be read for 2 hours, so it shows out of stock here",
+    supplier_unreadable: "no seller's stock has been confirmed in the last 45 minutes, so it shows out of stock here",
     no_listing: "no seller linked",
 };
 const why = (reason: string) => reason.split(", ").map((r) => REASONS[r] ?? r).join(" · ");

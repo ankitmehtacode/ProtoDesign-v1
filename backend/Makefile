@@ -13,3 +13,6 @@ build-ApiFunction:
 	npm ci --no-audit --no-fund
 	npm run build
 	cp dist/lambda.mjs "$(ARTIFACTS_DIR)/lambda.mjs"
+
+# The price sync runs the same bundle in its own function (template.yaml).
+build-PriceSyncFunction: build-ApiFunction

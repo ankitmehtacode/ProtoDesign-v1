@@ -134,11 +134,18 @@ export function parseShopify(product, variantId) {
     // Shopify's .js feed prices are integer paise.
     const price = Number(variant.price) / 100;
     if (!Number.isFinite(price) || price <= 0) throw new ListingError('The page has no usable price');
-    // The price before the seller's own sale; null when it is not on sale.
-    const compare = Number(variant.compare_at_price) / 100;
-    const regularPrice = Number.isFinite(compare) && compare > price ? compare : null;
-    return { price, regularPrice, inStock: variant.available === true, title: String(product.title ?? '').slice(0, 200) };
+    // compare_at_price is not used as a "was" price: Shopify stores set it
+    // freely (Robocraze shows ₹78,999 struck over ₹50,999), and it is not a
+    // price anyone charged.
+    return preOrder({ price, regularPrice: null, inStock: variant.available === true, title: String(product.title ?? '').slice(0, 200) });
 }
+
+/**
+ * A page titled as a pre-order can be bought but not shipped: it is not stock
+ * we can resell. Shopify reports such pages as available.
+ */
+const PRE_ORDER = /\bpre[\s-]?order\b/i;
+const preOrder = (offer) => (PRE_ORDER.test(offer.title) ? { ...offer, inStock: false } : offer);
 
 const IN_STOCK = new Set(['InStock', 'LimitedAvailability', 'OnlineOnly']);
 /**
@@ -166,7 +173,7 @@ export function parseJsonLd(html) {
     const price = Number(offer.price);
     if (!Number.isFinite(price) || price <= 0) throw new ListingError('The page has no usable price');
     const availability = String(offer.availability ?? '').split('/').pop();
-    return { price, regularPrice: null, inStock: IN_STOCK.has(availability), title: decodeEntities(String(product.name ?? '')).slice(0, 200) };
+    return preOrder({ price, regularPrice: null, inStock: IN_STOCK.has(availability), title: decodeEntities(String(product.name ?? '')).slice(0, 200) });
 }
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
@@ -194,11 +201,11 @@ export function parseWoo(products, slug) {
     // The price before the seller's own sale; null when it is not on sale.
     const regular = Number(prices.regular_price) / unit;
     const regularPrice = Number.isFinite(regular) && regular > price ? regular : null;
-    return {
+    return preOrder({
         price, regularPrice,
         inStock: product.is_in_stock === true && product.is_purchasable === true,
         title: decodeEntities(String(product.name ?? '')).slice(0, 200),
-    };
+    });
 }
 
 // The Store API's own page-size limit.

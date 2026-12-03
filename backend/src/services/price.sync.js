@@ -23,7 +23,7 @@
 import db from '../config/database.js';
 import { requestSiteRebuild } from './site.rebuild.js';
 import { fetchOffer, fetchWooBatch, SOURCES } from './pricing/sources.js';
-import { decide } from './pricing/engine.js';
+import { decide, FOLLOW_RECENT_PRICE_MS } from './pricing/engine.js';
 import { notifyAdmin } from './telegram.service.js';
 
 export const PRICE_SYNC_EVENT_SOURCE = 'protodesign.price-sync';
@@ -32,13 +32,14 @@ const HOST_SPACING_MS = 1000;
 // Page-at-a-time reads stop here, leaving time for evaluation and the site
 // rebuild (KEEP_FOR_REBUILD_MS); more than the 8 s request timeout.
 const STOP_WHEN_REMAINING_MS = 25_000;
-// Per page-at-a-time source per run: at one page a second, ~50 s of Lambda's 90 s.
+// Per page-at-a-time source per run: ~46 3Idea pages at one a second (from each
+// request's start) is ~60 s of the price-sync Lambda's 120 s.
 const MAX_LISTINGS_PER_RUN = 60;
-// Consecutive failed reads (45 minutes at one run per 15) before an admin is told.
-// A 'follow' printer goes out of stock after 2 hours unread (FOLLOW_MAX_AGE_MS).
-const FAILURE_ALERT_AT = 3;
+// Consecutive failed reads (30 minutes at one run per 15) before an admin is
+// told: before a seller's last reading expires at 45 minutes (FOLLOW_MAX_AGE_MS).
+const FAILURE_ALERT_AT = 2;
 // The site rebuild request (site.rebuild.js) may take up to 12 s; it must fit
-// in what is left of Lambda's 20 s, or the new prices never reach the prerendered pages.
+// in what is left of the Lambda's time, or the new prices never reach the prerendered pages.
 const KEEP_FOR_REBUILD_MS = 13_000;
 const HISTORY_KEEP_DAYS = 180;
 // A queued change was computed from market data of that day; approving it long
@@ -72,14 +73,21 @@ export async function applyPrice(t, { productId, expectedOld, newPrice, referenc
     return true;
 }
 
+const titleWords = (t) => [...new Set(String(t ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean))].sort().join(' ');
+
 /** Stores the outcome of reading one listing. Never throws past a database error. */
 async function recordOutcome(listing, res) {
+    // A seller reusing a page for another product (Ideal3D retitles copied pages)
+    // must not reprice ours: the link stops counting until an admin re-adds it.
+    if (res.ok && listing.last_title && titleWords(res.title) !== titleWords(listing.last_title)) {
+        res = { ok: false, error: `Product name changed from "${listing.last_title}" to "${res.title}"; check the link, then remove and re-add it` };
+    }
     if (res.ok) {
         await db.none(
             `UPDATE price_listings SET last_price = $2, last_in_stock = $3, last_title = $4, last_regular_price = $5,
                     last_checked_at = NOW(), last_attempt_at = NOW(), last_error = NULL, failures = 0 WHERE id = $1`,
             [listing.id, res.price, res.inStock, res.title, res.regularPrice ?? null]);
-        return;
+        return { res, failing: null };
     }
     const message = String(res.error ?? 'unknown error').slice(0, 300);
     const row = await db.oneOrNone(
@@ -88,7 +96,7 @@ async function recordOutcome(listing, res) {
     const alerting = row?.failures === FAILURE_ALERT_AT;
     log(alerting ? 'price_listing_failing' : 'price_listing_failed',
         { listingId: listing.id, source: listing.source_key, error: message, failures: row?.failures });
-    return alerting ? { url: listing.url, error: message } : null;
+    return { res, failing: alerting ? { url: listing.url, error: message } : null };
 }
 
 /** Reads one listing and stores the outcome. Never throws: failure is recorded on the row and logged. */
@@ -99,8 +107,8 @@ export async function refreshListing(listing, fetchImpl) {
     } catch (err) {
         res = { ok: false, error: String(err.message ?? err) };
     }
-    const failing = await recordOutcome(listing, res);
-    return { ...res, failing };
+    const outcome = await recordOutcome(listing, res);
+    return { ...outcome.res, failing: outcome.failing };
 }
 
 /**
@@ -130,17 +138,20 @@ async function refreshStale(fetchImpl, remainingMs, spacingMs) {
             const results = await fetchWooBatch(sourceKey, group, fetchImpl);
             for (const listing of group) {
                 const res = results.get(listing.id) ?? { ok: false, error: 'not read' };
-                count(res, await recordOutcome(listing, res));
+                const outcome = await recordOutcome(listing, res);
+                count(outcome.res, outcome.failing);
                 touched.add(listing.product_id);
             }
             return;
         }
         for (const listing of group.slice(0, MAX_LISTINGS_PER_RUN)) {
             if (remainingMs() < STOP_WHEN_REMAINING_MS) return;
+            const started = Date.now();
             const res = await refreshListing(listing, fetchImpl);
             count(res, res.failing);
             touched.add(listing.product_id);
-            await sleep(spacingMs);
+            // One request a second, counted from each request's start.
+            await sleep(Math.max(0, spacingMs - (Date.now() - started)));
         }
     }));
     // Shuffled, so a run cut short by the time budget does not starve the same printers every time.
@@ -225,7 +236,11 @@ async function evaluateProduct(productId, { autoApply, now }) {
 
     const listings = await db.any(
         `SELECT l.id, l.source_key, l.url, l.last_price, l.last_regular_price, l.last_in_stock, l.last_checked_at
-           FROM price_listings l WHERE l.product_id = $1 AND l.enabled`, [productId]);
+           FROM price_listings l WHERE l.product_id = $1 AND l.enabled ORDER BY l.source_key, l.id`, [productId]);
+    const recent = product.mode === 'follow' ? await db.one(
+        `SELECT MIN(old_price) AS low FROM price_changes
+          WHERE product_id = $1 AND status = 'applied' AND created_at > NOW() - make_interval(secs => $2)`,
+        [productId, FOLLOW_RECENT_PRICE_MS / 1000]) : null;
 
     const offers = listings.map((l) => ({
         listingId: l.id, source: SOURCES[l.source_key]?.name ?? l.source_key, url: l.url,
@@ -237,7 +252,7 @@ async function evaluateProduct(productId, { autoApply, now }) {
     };
     const current = num(product.price);
     const d = decide({
-        current, ourStock: product.stock ?? 0, rule, offers, now,
+        current, ourStock: product.stock ?? 0, rule, offers, now, recentLow: num(recent?.low),
         pending: product.pending_target ? { target: num(product.pending_target), since: product.pending_since ?? new Date(0) } : null,
     });
 
@@ -252,7 +267,7 @@ async function evaluateProduct(productId, { autoApply, now }) {
     const follow = rule.mode === 'follow' && autoApply;
     let pageChanged = false;
     if (follow && d.action === 'out_of_stock') pageChanged = await followStock(productId, false);
-    if (follow && d.reference && await followCompareAt(productId, d.reference.regularPrice, d.target)) pageChanged = true;
+    if (follow && d.reference && await followCompareAt(productId, d.wasPrice, d.target)) pageChanged = true;
     // Back on sale only once our price is no lower than the seller's: a rise is applied first, below.
     if (follow && d.reference && !(d.target > current) && await followStock(productId, true)) pageChanged = true;
     const slugIfChanged = pageChanged ? product.slug : null;
@@ -332,7 +347,7 @@ export async function runPriceSync({
         if (refreshed.failing.length > 0) {
             const [first] = refreshed.failing;
             await notifyAdmin(`Price sync: ${refreshed.failing.length} seller page(s) could not be read ${FAILURE_ALERT_AT} times in a row `
-                + `(${first.url}: ${first.error}). Printers that follow a seller show out of stock after 2 hours without a reading.`);
+                + `(${first.url}: ${first.error}). A seller's stock stops counting 45 minutes after its last reading.`);
         }
         appliedSlugs.push(...await releaseOrphanedHolds());
 

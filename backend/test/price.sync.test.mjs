@@ -455,6 +455,18 @@ describe("runPriceSync: 'follow' rules (printers resold from WOL3D)", () => {
         assert.equal((await productRow(id)).stock, 0);
     });
 
+    it('stops using a link whose product name changes, instead of repricing from another product', async () => {
+        const id = await seedPrinter({ price: 30000, stock: 2, mode: 'follow' });
+        await attach(id, 'wol3d', WOL);
+        await db.none(`UPDATE price_listings SET last_title = 'A1 Mini' WHERE product_id = $1`, [id]);
+        market[WOL_FEED] = { status: 200, body: [{ ...wooSale('a1-mini', 9999, true).body[0], name: 'Spool holder' }] };
+        await live();
+        assert.equal(await priceOf(id), 30000);
+        const l = await db.one('SELECT last_error, last_title FROM price_listings WHERE product_id = $1', [id]);
+        assert.match(l.last_error, /name changed/);
+        assert.equal(l.last_title, 'A1 Mini');
+    });
+
     it('accepts follow as a rule without limits from the admin API', async () => {
         const admin = await seedUser(true);
         const id = await seedPrinter({ mode: 'review' });

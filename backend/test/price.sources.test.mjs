@@ -37,7 +37,14 @@ describe('parseShopify', () => {
     it('converts paise to rupees and reads availability', () => {
         assert.deepEqual(parseShopify(product([{ id: 1, price: 2149900, available: false }]), null),
             { price: 21499, regularPrice: null, inStock: false, title: 'Bambu Lab A1 Mini 3D Printer' });
-        assert.equal(parseShopify(product([{ id: 1, price: 2149900, compare_at_price: 2299900, available: true }]), null).regularPrice, 22999);
+        // compare_at_price is set freely by Shopify stores, so it never becomes our "was" price.
+        assert.equal(parseShopify(product([{ id: 1, price: 2149900, compare_at_price: 7899900, available: true }]), null).regularPrice, null);
+    });
+
+    it('counts a page titled as a pre-order as out of stock, on every platform', () => {
+        const pre = { title: 'Bambu Lab P3CC 3D Printer (PRE ORDER)', variants: [{ id: 1, price: 9999900, available: true }] };
+        assert.equal(parseShopify(pre, null).inStock, false);
+        assert.equal(parseJsonLd(`<script type="application/ld+json">{"@type":"Product","name":"X Pre-Order","offers":{"price":"1","priceCurrency":"INR","availability":"https://schema.org/InStock"}}</script>`).inStock, false);
     });
 
     it('needs an explicit variant when there are several', () => {
@@ -200,7 +207,7 @@ describe('parseJsonLd (3Idea)', () => {
 
 describe('migration 024 seller links', () => {
     const sql = readFileSync(new URL('../migrations/024_follow_sellers.sql', import.meta.url), 'utf8');
-    const links = [...sql.matchAll(/^\s+\('([0-9a-f-]{36})', '([a-z0-9]+)', '([^']+)', (NULL|'\d+')\)/gm)];
+    const links = [...sql.matchAll(/^\s+\('([0-9a-f-]{36})', '([a-z0-9]+)', '([^']+)', (NULL|'\d+'), '((?:[^']|'')+)'\)/gm)];
 
     it('every link passes the allowlist check the job applies, under its own source', () => {
         assert.equal(links.length, 144);
@@ -211,6 +218,10 @@ describe('migration 024 seller links', () => {
             assert.ok(SOURCES[sourceKey]);
             if (variant !== 'NULL') assert.equal(SOURCES[sourceKey].adapter, 'shopify');
         }
+    });
+
+    it('seeds every link with the product name it was checked under', () => {
+        for (const m of links) assert.ok(m[5].length > 3, m[3]);
     });
 
     it('links each product to a seller at most once', () => {
