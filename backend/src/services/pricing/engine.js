@@ -21,6 +21,9 @@
  *  8. If no trusted source has it in stock, we hold the price; optionally, when
  *     WE have stock, raise the last market price by scarcity_uplift_pct up to
  *     the MRP.
+ *
+ * 'follow' mode is for a printer we resell from one supplier (decideFollow below):
+ * the supplier's page is the truth for both price and availability.
  */
 
 export const MAX_AGE_MS = 36 * 3600 * 1000;
@@ -48,6 +51,7 @@ const close = (a, b) => Math.abs(a - b) <= Math.max(a, b) * (DEADBAND_PCT / 100)
  *             reason: string, flags: string[], lastRefPrice: number|null }}
  */
 export function decide({ current, ourStock, rule, offers, pending, now }) {
+    if (rule.mode === 'follow') return decideFollow({ current, rule, offers, pending, now });
     const flags = [];
     const out = (action, reason, extra = {}) => ({
         action, reason, flags, target: null, reference: null, lastRefPrice: rule.lastRefPrice, ...extra,
@@ -99,5 +103,53 @@ export function decide({ current, ourStock, rule, offers, pending, now }) {
     if (Math.abs(change) > MAX_STEP_PCT) return result('review', 'exceeds_step');
     if (rule.mode === 'review') return result('review', 'review_mode');
     if (pending && now - pending.since <= CONFIRM_WINDOW_MS && close(pending.target, target)) return result('apply', 'confirmed');
+    return result('wait', 'awaiting_confirmation');
+}
+
+// A rise this large is more likely a typo on the supplier's page than a price.
+export const FOLLOW_MAX_RISE_PCT = 50;
+// Checked every few minutes, so a reading this old means the supplier's page
+// cannot be read: stop selling rather than sell at a price nobody can confirm.
+export const FOLLOW_MAX_AGE_MS = 2 * 3600 * 1000;
+
+/**
+ * 'follow': we resell what the supplier sells, at the supplier's price.
+ *  - The supplier selling out means we cannot get it either: 'out_of_stock'.
+ *  - A RISE applies on the next run, with no confirmation: an offer that ended
+ *    must stop being sold at the offer price (an order taken at a price the
+ *    supplier no longer charges is a loss or a broken promise). Over
+ *    FOLLOW_MAX_RISE_PCT it waits for an admin instead.
+ *  - A DROP up to MAX_STEP_PCT needs the same target on two runs, like 'auto';
+ *    a bigger drop waits for an admin, so a mistaken price cannot sell stock off.
+ *  - min_price / max_price still bound the target when an admin sets them.
+ * The offset applies as in 'auto' (0 = the supplier's price exactly).
+ */
+export function decideFollow({ current, rule, offers, pending, now }) {
+    const flags = [];
+    const out = (action, reason, extra = {}) => ({
+        action, reason, flags, target: null, reference: null, lastRefPrice: rule.lastRefPrice, ...extra,
+    });
+    if (!(current > 0)) return out('hold', 'no_current_price');
+
+    if (offers.length === 0) return out('hold', 'no_listing');
+    const fresh = offers.filter((o) => o.checkedAt && now - o.checkedAt <= FOLLOW_MAX_AGE_MS && o.price > 0);
+    if (fresh.length === 0) {
+        // Never read yet: wait for the first reading rather than pull the product.
+        if (offers.every((o) => !o.checkedAt)) return out('hold', 'no_fresh_data');
+        return out('out_of_stock', 'supplier_unreadable');
+    }
+    const reference = fresh.filter((o) => o.inStock).sort((a, b) => a.price - b.price)[0];
+    if (!reference) return out('out_of_stock', 'supplier_out_of_stock');
+
+    let target = Math.round(reference.price * (1 + rule.offsetPct / 100));
+    if (rule.minPrice > 0 && target < rule.minPrice) { target = Math.ceil(rule.minPrice); flags.push('clamped_to_min'); }
+    if (rule.maxPrice > 0 && target > rule.maxPrice) { target = Math.floor(rule.maxPrice); flags.push('clamped_to_max'); }
+    const result = (action, reason) => out(action, reason, { target, reference, lastRefPrice: reference.price });
+
+    if (target === current) return result('noop', 'matches_supplier');
+    const change = pct(current, target);
+    if (change > 0) return change > FOLLOW_MAX_RISE_PCT ? result('review', 'rise_too_large') : result('apply', 'supplier_rise');
+    if (-change > MAX_STEP_PCT) return result('review', 'exceeds_step');
+    if (pending && now - pending.since <= CONFIRM_WINDOW_MS && pending.target === target) return result('apply', 'confirmed');
     return result('wait', 'awaiting_confirmation');
 }

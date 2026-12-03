@@ -39,7 +39,7 @@ const woo = (slug, rupees, inStock) => ({ status: 200, body: [{ slug, name: 'A1 
 const ROBO = 'https://robocraze.com/products/a1-mini';
 const WOL = 'https://wol3d.com/product/a1-mini/';
 const ROBO_FEED = 'https://robocraze.com/products/a1-mini.js';
-const WOL_FEED = 'https://wol3d.com/wp-json/wc/store/v1/products?slug=a1-mini';
+const WOL_FEED = 'https://wol3d.com/wp-json/wc/store/v1/products?slug=a1-mini&per_page=100';
 
 beforeEach(async () => {
     await db.none('TRUNCATE products, users CASCADE');
@@ -83,6 +83,10 @@ const call = async (method, path, { userId, body } = {}) => {
     }, {});
     return { status: res.statusCode, body: JSON.parse(res.body) };
 };
+
+const wooSale = (slug, rupees, inStock, regular = null) => ({ status: 200, body: [{ slug, name: 'SPARKX i7', type: 'simple', is_in_stock: inStock, is_purchasable: true,
+    prices: { price: String(rupees), regular_price: String(regular ?? rupees), currency_code: 'INR', currency_minor_unit: 0 } }] });
+const productRow = (id) => db.one('SELECT price, stock, compare_at_price FROM products WHERE id = $1', [id]);
 
 // ── the job ─────────────────────────────────────────────────────────────────
 describe('runPriceSync', () => {
@@ -306,5 +310,76 @@ describe('/api/pricing', () => {
         assert.equal((await put({ mode: 'review', min_price: 30000, max_price: 20000 })).status, 400);
         assert.equal((await put({ mode: 'bogus' })).status, 400);
         assert.equal((await put({ mode: 'auto', offset_pct: -1, min_price: 20000, max_price: 30000, scarcity_uplift_pct: 5 })).status, 200);
+    });
+});
+
+describe("runPriceSync: 'follow' rules (printers resold from WOL3D)", () => {
+    const live = (o = {}) => sync({ autoApply: true, ...o });
+
+    it('raises an ended offer at once and takes the seller\'s pre-sale price as "was"', async () => {
+        const id = await seedPrinter({ price: 26133, stock: 1, mode: 'follow' });
+        await attach(id, 'wol3d', WOL);
+        market[WOL_FEED] = wooSale('a1-mini', 30899, true, 34999);
+        const summary = await live();
+        assert.equal(summary.applied, 1);
+        assert.deepEqual(await productRow(id), { price: '30899.00', stock: 1, compare_at_price: '34999.00' });
+        const [c] = await changes(id);
+        assert.deepEqual([c.status, Number(c.old_price), c.reference_source], ['applied', 26133, 'WOL3D']);
+    });
+
+    it('shows out of stock while the seller is sold out, then restores our stock at the new price', async () => {
+        const id = await seedPrinter({ price: 30899, stock: 2, mode: 'follow' });
+        await attach(id, 'wol3d', WOL);
+        market[WOL_FEED] = wooSale('a1-mini', 30899, false);
+        await live();
+        assert.equal((await productRow(id)).stock, 0);
+        assert.equal(Number((await db.one('SELECT held_stock FROM price_rules WHERE product_id = $1', [id])).held_stock), 2);
+        await live(); // still sold out: nothing more happens
+        assert.equal((await productRow(id)).stock, 0);
+
+        market[WOL_FEED] = wooSale('a1-mini', 31999, true);
+        await live();
+        assert.deepEqual(await productRow(id), { price: '31999.00', stock: 2, compare_at_price: null });
+    });
+
+    it('does not undo an admin\'s own stock edit made while the seller was sold out', async () => {
+        const id = await seedPrinter({ price: 30899, stock: 2, mode: 'follow' });
+        await attach(id, 'wol3d', WOL);
+        market[WOL_FEED] = wooSale('a1-mini', 30899, false);
+        await live();
+        await db.none('UPDATE products SET stock = 7 WHERE id = $1', [id]);
+        market[WOL_FEED] = wooSale('a1-mini', 30899, true);
+        await live();
+        assert.equal((await productRow(id)).stock, 7);
+    });
+
+    it('changes nothing, stock included, while the global switch is off', async () => {
+        const id = await seedPrinter({ price: 26133, stock: 1, mode: 'follow' });
+        await attach(id, 'wol3d', WOL);
+        market[WOL_FEED] = wooSale('a1-mini', 30899, false);
+        await sync({ autoApply: false });
+        assert.deepEqual(await productRow(id), { price: '26133.00', stock: 1, compare_at_price: null });
+    });
+
+    it('reads every WOL3D printer in a single request per run', async () => {
+        const ids = [];
+        for (let i = 0; i < 3; i++) {
+            const id = await seedPrinter({ price: 1000, mode: 'follow' });
+            await attach(id, 'wol3d', `https://wol3d.com/product/p${i}/`);
+            ids.push(id);
+        }
+        const feed = 'https://wol3d.com/wp-json/wc/store/v1/products?slug=p0,p1,p2&per_page=100';
+        market[feed] = { status: 200, body: [0, 1, 2].map((i) => wooSale(`p${i}`, 1100, true).body[0]) };
+        await live();
+        assert.deepEqual(fetched.filter((u) => u.startsWith('https://wol3d.com/')), [feed]);
+        for (const id of ids) assert.equal(await priceOf(id), 1100);
+    });
+
+    it('accepts follow as a rule without limits from the admin API', async () => {
+        const admin = await seedUser(true);
+        const id = await seedPrinter({ mode: 'review' });
+        const res = await call('PUT', `/api/pricing/rules/${id}`, { userId: admin, body: { mode: 'follow', offset_pct: 0 } });
+        assert.equal(res.status, 200);
+        assert.equal((await db.one('SELECT mode FROM price_rules WHERE product_id = $1', [id])).mode, 'follow');
     });
 });

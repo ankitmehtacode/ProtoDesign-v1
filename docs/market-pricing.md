@@ -9,9 +9,10 @@ Migration: `backend/migrations/021_market_pricing.sql`.
 
 ## How a price is decided
 
-Hourly (EventBridge, `PriceSyncSchedule`) the job reads the stalest seller
-listings that fit Lambda's 20 s limit (one request per second per site), then for
-each printer touched applies these rules in order (`engine.js`, all unit-tested):
+Every 5 minutes (EventBridge, `PriceSyncSchedule`) the job reads the seller
+listings (WooCommerce sellers in one batched request; others one page per second,
+stalest first, within Lambda's 20 s), then for each printer touched whose rule is
+`auto` or `review` applies these rules in order (`engine.js`, all unit-tested):
 
 1. Only quotes read in the last 36 h count.
 2. Only **in-stock** quotes count. A sold-out cheap price is not a market price.
@@ -28,6 +29,33 @@ each printer touched applies these rules in order (`engine.js`, all unit-tested)
 Only `products.price` (the stored list price) changes. Festival discounts are
 applied at read time and are untouched. A price is written only if it still equals
 what the decision was based on, so an admin's manual edit always wins.
+
+## 'follow' mode: printers resold from WOL3D
+
+Every 5 minutes (`PriceSyncSchedule`, `rate(5 minutes)`) the job reads every
+WOL3D listing in one batched Store API request, then for each printer whose rule
+is `follow` (`decideFollow` in `engine.js`):
+
+- Our price = WOL3D's price (offset 0), to the rupee.
+- A **rise** applies on that run, with no confirmation: an offer that ended must
+  stop being sold at the offer price. Over 50% it waits for an admin (likely a typo).
+- A **drop** up to 10% applies once two runs agree (about 10 minutes); a bigger
+  drop waits for an admin.
+- WOL3D **sold out** (or unreadable for 2 hours): our stock goes to 0 and the old
+  figure is kept in `price_rules.held_stock`; when WOL3D restocks it comes back,
+  unless an admin changed the stock meanwhile.
+- The struck "was" price is WOL3D's own pre-sale price, or none.
+- Festival sales must not list a `follow` printer (see `festival.js`): its price
+  already includes the seller's sale, and a fixed sale price would outlive it.
+
+Migration `024_follow_wol3d.sql` links the 54 printers WOL3D sells. The 5 it does
+not (Bambu H2D without AMS, Anycubic Kobra 3, Phrozen Sonic Mega 8K LCD, Sonic
+Mini 8K S, Phrozen Wash & Cure Kit) keep manual prices; robu.in, which stocks
+some of them, answers automated reads with a Cloudflare challenge, so it is not
+a source.
+
+Residual risk: an order placed in the minutes between WOL3D changing and the next
+run is at the old price.
 
 ## Rollout (safe by default)
 

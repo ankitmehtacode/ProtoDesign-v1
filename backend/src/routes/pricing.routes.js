@@ -94,7 +94,7 @@ router.get('/overview', handle(async (req, res) => {
 router.put('/rules/:productId', handle(async (req, res) => {
     needUuid(req.params.productId, 'Product');
     const b = req.body ?? {};
-    if (!['auto', 'review', 'off'].includes(b.mode)) throw bad('mode must be auto, review or off');
+    if (!['follow', 'auto', 'review', 'off'].includes(b.mode)) throw bad('mode must be follow, auto, review or off');
     const offset = bounded(b.offset_pct ?? 0, 'Offset %', { min: -20, max: 50, allowNull: false });
     const min = bounded(b.min_price, 'Minimum price', { min: 1, max: 99_999_999 });
     const max = bounded(b.max_price, 'Maximum price (MRP)', { min: 1, max: 99_999_999 });

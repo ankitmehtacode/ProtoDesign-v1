@@ -5,7 +5,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ListingError, fetchOffer, parseListingUrl, parseShopify, parseWoo } from '../src/services/pricing/sources.js';
+import { ListingError, fetchOffer, fetchWooBatch, parseListingUrl, parseShopify, parseWoo, WOO_BATCH_SIZE } from '../src/services/pricing/sources.js';
 
 describe('parseListingUrl', () => {
     it('accepts product pages on trusted hosts and normalises them', () => {
@@ -57,7 +57,14 @@ describe('parseWoo', () => {
     });
 
     it('reads a simple product', () => {
-        assert.deepEqual(parseWoo([item()], 'bambu-x'), { price: 23499, inStock: true, title: 'Bambu X' });
+        assert.deepEqual(parseWoo([item()], 'bambu-x'), { price: 23499, regularPrice: null, inStock: true, title: 'Bambu X' });
+    });
+
+    it('reports the pre-sale price only when the product is on sale', () => {
+        const onSale = item({ prices: { price: '33299', regular_price: '39999', currency_code: 'INR', currency_minor_unit: 0 } });
+        assert.equal(parseWoo([onSale], 'bambu-x').regularPrice, 39999);
+        const notOnSale = item({ prices: { price: '33299', regular_price: '33299', currency_code: 'INR', currency_minor_unit: 0 } });
+        assert.equal(parseWoo([notOnSale], 'bambu-x').regularPrice, null);
     });
 
     it('decodes the HTML entities WooCommerce puts in names', () => {
@@ -113,5 +120,36 @@ describe('fetchOffer', () => {
         await assert.rejects(fetchOffer({ source_key: 'robocraze', url: 'https://169.254.169.254/products/x' }, async () => { called = true; }), ListingError);
         await assert.rejects(fetchOffer({ source_key: 'gone', url: 'https://robocraze.com/products/x' }, async () => { called = true; }), /no longer trusted/);
         assert.equal(called, false);
+    });
+});
+
+describe('fetchWooBatch', () => {
+    const product = (slug, price, inStock = true) => ({ slug, name: slug, type: 'simple', is_in_stock: inStock, is_purchasable: true,
+        prices: { price: String(price), currency_code: 'INR', currency_minor_unit: 0 } });
+    const listing = (id, slug, host = 'wol3d.com') => ({ id, url: `https://${host}/product/${slug}/` });
+
+    it('reads every listing in one request, and reports a missing one per listing', async () => {
+        const urls = [];
+        const fetchImpl = async (url) => { urls.push(String(url)); return new Response(JSON.stringify([product('a', 100), product('b', 200, false)])); };
+        const res = await fetchWooBatch('wol3d', [listing('1', 'a'), listing('2', 'b'), listing('3', 'gone')], fetchImpl);
+        assert.deepEqual(urls, ['https://wol3d.com/wp-json/wc/store/v1/products?slug=a,b,gone&per_page=100']);
+        assert.deepEqual([res.get('1').price, res.get('2').inStock, res.get('3').ok], [100, false, false]);
+        assert.match(res.get('3').error, /not found/);
+    });
+
+    it('splits into requests of at most 100, per host, and never asks an untrusted host', async () => {
+        const urls = [];
+        const fetchImpl = async (url) => { urls.push(String(url)); return new Response('[]'); };
+        const many = Array.from({ length: WOO_BATCH_SIZE + 1 }, (_, i) => listing(String(i), `p${i}`));
+        const res = await fetchWooBatch('wol3d', [...many, listing('w', 'x', 'www.wol3d.com'), listing('evil', 'x', 'evil.example')], fetchImpl);
+        assert.equal(urls.length, 3);
+        assert.ok(urls.every((u) => u.startsWith('https://wol3d.com/') || u.startsWith('https://www.wol3d.com/')));
+        assert.equal(res.get('evil').ok, false);
+    });
+
+    it('marks every listing of a failed request as failed', async () => {
+        const res = await fetchWooBatch('wol3d', [listing('1', 'a'), listing('2', 'b')], async () => new Response('x', { status: 403 }));
+        assert.deepEqual([...res.values()].map((r) => r.ok), [false, false]);
+        assert.match(res.get('1').error, /403/);
     });
 });

@@ -119,9 +119,64 @@ export function parseWoo(products, slug) {
     if (product.type !== 'simple') throw new ListingError('This product has options (variable); pick a single-option page');
     const prices = product.prices ?? {};
     if (prices.currency_code !== 'INR') throw new ListingError('The page is not priced in INR');
-    const price = Number(prices.price) / 10 ** Number(prices.currency_minor_unit ?? 0);
+    const unit = 10 ** Number(prices.currency_minor_unit ?? 0);
+    const price = Number(prices.price) / unit;
     if (!Number.isFinite(price) || price <= 0) throw new ListingError('The page has no usable price');
-    return { price, inStock: product.is_in_stock === true && product.is_purchasable === true, title: decodeEntities(String(product.name ?? '')).slice(0, 200) };
+    // The price before the seller's own sale; null when it is not on sale.
+    const regular = Number(prices.regular_price) / unit;
+    const regularPrice = Number.isFinite(regular) && regular > price ? regular : null;
+    return {
+        price, regularPrice,
+        inStock: product.is_in_stock === true && product.is_purchasable === true,
+        title: decodeEntities(String(product.name ?? '')).slice(0, 200),
+    };
+}
+
+// The Store API's own page-size limit.
+export const WOO_BATCH_SIZE = 100;
+
+/**
+ * Reads many WooCommerce listings of one source in one request per 100, which
+ * is what lets every printer be checked every few minutes without hammering
+ * the seller (one request instead of one per product).
+ * @param {Array<{ id: string, url: string }>} listings all of the same source
+ * @returns {Promise<Map<string, { ok: true, price: number, regularPrice: number|null, inStock: boolean, title: string } | { ok: false, error: string }>>}
+ *   keyed by listing id. A product missing from the answer is reported per listing.
+ */
+export async function fetchWooBatch(sourceKey, listings, fetchImpl = globalThis.fetch) {
+    const source = SOURCES[sourceKey];
+    if (!source || source.adapter !== 'woocommerce') throw new ListingError('Not a WooCommerce source');
+    const results = new Map();
+    const parsed = [];
+    for (const l of listings) {
+        try {
+            const p = parseListingUrl(l.url);
+            if (p.sourceKey !== sourceKey) throw new ListingError('Link is for another source');
+            parsed.push({ id: l.id, slug: p.handle, origin: new URL(p.url).origin });
+        } catch (err) {
+            results.set(l.id, { ok: false, error: err.message });
+        }
+    }
+    const chunks = [];
+    for (const origin of new Set(parsed.map((c) => c.origin))) {
+        const same = parsed.filter((c) => c.origin === origin);
+        for (let i = 0; i < same.length; i += WOO_BATCH_SIZE) chunks.push({ origin, chunk: same.slice(i, i + WOO_BATCH_SIZE) });
+    }
+    for (const { origin, chunk } of chunks) {
+        const slugs = chunk.map((c) => encodeURIComponent(c.slug)).join(',');
+        let products;
+        try {
+            products = await getJson(fetchImpl, `${origin}/wp-json/wc/store/v1/products?slug=${slugs}&per_page=${WOO_BATCH_SIZE}`);
+            if (!Array.isArray(products)) throw new ListingError('The site did not return a product list');
+        } catch (err) {
+            for (const c of chunk) results.set(c.id, { ok: false, error: err.message });
+            continue;
+        }
+        for (const c of chunk) {
+            try { results.set(c.id, { ok: true, ...parseWoo(products, c.slug) }); } catch (err) { results.set(c.id, { ok: false, error: err.message }); }
+        }
+    }
+    return results;
 }
 
 /**

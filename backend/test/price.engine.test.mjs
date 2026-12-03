@@ -4,7 +4,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, MAX_AGE_MS } from '../src/services/pricing/engine.js';
+import { decide, MAX_AGE_MS, FOLLOW_MAX_AGE_MS } from '../src/services/pricing/engine.js';
 
 const now = new Date('2026-12-01T10:00:00Z');
 const ago = (ms) => new Date(now.getTime() - ms);
@@ -137,5 +137,47 @@ describe('scarcity uplift', () => {
         assert.equal(scarce({ ourStock: 0 }).action, 'hold');
         assert.equal(scarce({ rule: rule({ mode: 'review', scarcityUpliftPct: 5, maxPrice: null, lastRefPrice: 24000 }) }).action, 'hold');
         assert.equal(scarce({ rule: rule({ mode: 'review', scarcityUpliftPct: 0, maxPrice: 27000, lastRefPrice: 24000 }) }).action, 'hold');
+    });
+});
+
+describe("'follow' mode: resell at the supplier's price, only while they have it", () => {
+    const follow = (o) => decide({ current: 26133, ourStock: 1, rule: rule({ mode: 'follow' }), offers: [], pending: null, now, ...o });
+    const wol = (price, o = {}) => offer(price, { source: 'WOL3D', ...o });
+
+    it('applies a rise on the first reading, however big: an ended offer must not keep selling', () => {
+        const d = follow({ offers: [wol(30899)] });
+        assert.deepEqual([d.action, d.reason, d.target], ['apply', 'supplier_rise', 30899]);
+    });
+
+    it('asks an admin about a rise over 50%, which looks like a typo', () => {
+        assert.deepEqual([follow({ offers: [wol(40000)] }).action, follow({ offers: [wol(40000)] }).reason], ['review', 'rise_too_large']);
+    });
+
+    it('needs two matching readings for a drop, and an admin for a drop over 10%', () => {
+        assert.equal(follow({ current: 30899, offers: [wol(29999)] }).action, 'wait');
+        const pending = { target: 29999, since: ago(5 * 60_000) };
+        assert.deepEqual([follow({ current: 30899, offers: [wol(29999)], pending }).action], ['apply']);
+        assert.deepEqual([follow({ current: 30899, offers: [wol(26133)] }).action, follow({ current: 30899, offers: [wol(26133)] }).reason], ['review', 'exceeds_step']);
+    });
+
+    it('matches the supplier to the rupee: no deadband', () => {
+        assert.equal(follow({ current: 30899, offers: [wol(30899)] }).action, 'noop');
+        assert.equal(follow({ current: 30899, offers: [wol(30950)] }).action, 'apply');
+    });
+
+    it('goes out of stock with the supplier, and when the supplier cannot be read for 2 hours', () => {
+        assert.deepEqual([follow({ offers: [wol(30899, { inStock: false })] }).action], ['out_of_stock']);
+        const d = follow({ offers: [wol(30899, { checkedAt: ago(FOLLOW_MAX_AGE_MS + 1000) })] });
+        assert.deepEqual([d.action, d.reason], ['out_of_stock', 'supplier_unreadable']);
+    });
+
+    it('waits for a first reading instead of pulling a newly linked printer', () => {
+        assert.deepEqual([follow({ offers: [wol(30899, { checkedAt: null })] }).action], ['hold']);
+        assert.deepEqual([follow({ offers: [] }).reason], ['no_listing']);
+    });
+
+    it('still respects an admin\'s minimum and MRP', () => {
+        const d = decide({ current: 26133, ourStock: 1, rule: rule({ mode: 'follow', maxPrice: 29000 }), offers: [wol(30899)], pending: null, now });
+        assert.deepEqual([d.target, d.flags], [29000, ['clamped_to_max']]);
     });
 });

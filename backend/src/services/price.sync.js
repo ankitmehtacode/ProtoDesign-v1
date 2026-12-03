@@ -22,7 +22,7 @@
 
 import db from '../config/database.js';
 import { requestSiteRebuild } from './site.rebuild.js';
-import { fetchOffer, SOURCES } from './pricing/sources.js';
+import { fetchOffer, fetchWooBatch, SOURCES } from './pricing/sources.js';
 import { decide } from './pricing/engine.js';
 
 export const PRICE_SYNC_EVENT_SOURCE = 'protodesign.price-sync';
@@ -64,52 +64,115 @@ export async function applyPrice(t, { productId, expectedOld, newPrice, referenc
     return true;
 }
 
-/** Reads one listing and stores the outcome. Never throws: failure is recorded on the row and logged. */
-export async function refreshListing(listing, fetchImpl) {
-    try {
-        const offer = await fetchOffer(listing, fetchImpl);
+/** Stores the outcome of reading one listing. Never throws past a database error. */
+async function recordOutcome(listing, res) {
+    if (res.ok) {
         await db.none(
-            `UPDATE price_listings SET last_price = $2, last_in_stock = $3, last_title = $4,
+            `UPDATE price_listings SET last_price = $2, last_in_stock = $3, last_title = $4, last_regular_price = $5,
                     last_checked_at = NOW(), last_attempt_at = NOW(), last_error = NULL, failures = 0 WHERE id = $1`,
-            [listing.id, offer.price, offer.inStock, offer.title]);
-        return { ok: true, ...offer };
-    } catch (err) {
-        const message = String(err.message ?? err).slice(0, 300);
-        const row = await db.oneOrNone(
-            `UPDATE price_listings SET last_attempt_at = NOW(), last_error = $2, failures = failures + 1
-             WHERE id = $1 RETURNING failures`, [listing.id, message]);
-        log(row?.failures === FAILURE_ALERT_AT ? 'price_listing_failing' : 'price_listing_failed',
-            { listingId: listing.id, source: listing.source_key, error: message, failures: row?.failures });
-        return { ok: false, error: message };
+            [listing.id, res.price, res.inStock, res.title, res.regularPrice ?? null]);
+        return;
     }
+    const message = String(res.error ?? 'unknown error').slice(0, 300);
+    const row = await db.oneOrNone(
+        `UPDATE price_listings SET last_attempt_at = NOW(), last_error = $2, failures = failures + 1
+         WHERE id = $1 RETURNING failures`, [listing.id, message]);
+    log(row?.failures === FAILURE_ALERT_AT ? 'price_listing_failing' : 'price_listing_failed',
+        { listingId: listing.id, source: listing.source_key, error: message, failures: row?.failures });
 }
 
-/** Refreshes the stalest listings of active rules. Hosts run in parallel; each host is paced. */
+/** Reads one listing and stores the outcome. Never throws: failure is recorded on the row and logged. */
+export async function refreshListing(listing, fetchImpl) {
+    let res;
+    try {
+        res = { ok: true, ...(await fetchOffer(listing, fetchImpl)) };
+    } catch (err) {
+        res = { ok: false, error: String(err.message ?? err) };
+    }
+    await recordOutcome(listing, res);
+    return res;
+}
+
+/**
+ * Refreshes listings of active rules. A WooCommerce source is read in one
+ * batched request per 100 listings, so all of them are fresh every run. Other
+ * sources are read one page at a time, paced per host, stalest first, within
+ * the time budget.
+ */
 async function refreshStale(fetchImpl, remainingMs, spacingMs) {
     const listings = await db.any(
         `SELECT l.* FROM price_listings l
            JOIN price_rules r ON r.product_id = l.product_id AND r.mode <> 'off'
            JOIN products p ON p.id = l.product_id AND NOT COALESCE(p.is_archived, false)
           WHERE l.enabled
-          ORDER BY l.last_attempt_at ASC NULLS FIRST
-          LIMIT $1`, [MAX_LISTINGS_PER_RUN]);
+          ORDER BY l.last_attempt_at ASC NULLS FIRST`);
 
-    const byHost = new Map();
-    for (const l of listings) byHost.set(l.source_key, [...(byHost.get(l.source_key) ?? []), l]);
+    const bySource = new Map();
+    for (const l of listings) bySource.set(l.source_key, [...(bySource.get(l.source_key) ?? []), l]);
     const touched = new Set();
     const stats = { read: 0, failed: 0 };
+    const count = (res) => (res.ok ? stats.read++ : stats.failed++);
 
-    await Promise.all([...byHost.entries()].map(async ([sourceKey, group]) => {
-        if (!SOURCES[sourceKey]) return;
-        for (const listing of group) {
+    await Promise.all([...bySource.entries()].map(async ([sourceKey, group]) => {
+        const source = SOURCES[sourceKey];
+        if (!source) return;
+        if (source.adapter === 'woocommerce') {
+            const results = await fetchWooBatch(sourceKey, group, fetchImpl);
+            for (const listing of group) {
+                const res = results.get(listing.id) ?? { ok: false, error: 'not read' };
+                await recordOutcome(listing, res);
+                count(res);
+                touched.add(listing.product_id);
+            }
+            return;
+        }
+        for (const listing of group.slice(0, MAX_LISTINGS_PER_RUN)) {
             if (remainingMs() < STOP_WHEN_REMAINING_MS) return;
-            const res = await refreshListing(listing, fetchImpl);
-            res.ok ? stats.read++ : stats.failed++;
+            count(await refreshListing(listing, fetchImpl));
             touched.add(listing.product_id);
             await sleep(spacingMs);
         }
     }));
     return { touched: [...touched], ...stats };
+}
+
+/**
+ * 'follow' rules: the supplier's availability is ours. Sold out there -> stock 0
+ * here, remembering what we had; back in stock there -> that stock restored.
+ * Only touches stock this job zeroed, so an admin's own stock edit wins.
+ * @returns {Promise<boolean>} whether the product's stock changed
+ */
+async function followStock(productId, supplierInStock) {
+    return db.tx(async (t) => {
+        const r = await t.oneOrNone(
+            `SELECT r.held_stock, p.stock FROM price_rules r JOIN products p ON p.id = r.product_id
+              WHERE r.product_id = $1 FOR UPDATE`, [productId]);
+        if (!r) return false;
+        if (!supplierInStock) {
+            if (r.held_stock !== null || !(r.stock > 0)) return false;
+            await t.none(`UPDATE price_rules SET held_stock = $2, updated_at = NOW() WHERE product_id = $1`, [productId, r.stock]);
+            await t.none(`UPDATE products SET stock = 0, updated_at = NOW() WHERE id = $1`, [productId]);
+            log('price_follow_out_of_stock', { productId, heldStock: r.stock });
+            return true;
+        }
+        if (r.held_stock === null) return false;
+        await t.none(`UPDATE price_rules SET held_stock = NULL, updated_at = NOW() WHERE product_id = $1`, [productId]);
+        // Restored only if still the 0 we set: an admin who changed it meanwhile wins.
+        const restored = r.stock === 0
+            ? await t.oneOrNone(`UPDATE products SET stock = $2, updated_at = NOW() WHERE id = $1 AND stock = 0 RETURNING id`, [productId, r.held_stock])
+            : null;
+        log('price_follow_back_in_stock', { productId, restoredStock: restored ? r.held_stock : null });
+        return Boolean(restored);
+    });
+}
+
+/** 'follow' rules: the struck "was" price is the supplier's own pre-sale price, or none. */
+async function followCompareAt(productId, regularPrice, target) {
+    const was = regularPrice && target && regularPrice > target ? Math.round(regularPrice) : null;
+    const row = await db.oneOrNone(
+        `UPDATE products SET compare_at_price = $2, updated_at = NOW()
+          WHERE id = $1 AND compare_at_price IS DISTINCT FROM $2::numeric RETURNING id`, [productId, was]);
+    return Boolean(row);
 }
 
 async function evaluateProduct(productId, { autoApply, now }) {
@@ -121,12 +184,12 @@ async function evaluateProduct(productId, { autoApply, now }) {
     if (!product || product.mode === 'off') return { action: 'skip' };
 
     const listings = await db.any(
-        `SELECT l.id, l.source_key, l.url, l.last_price, l.last_in_stock, l.last_checked_at
+        `SELECT l.id, l.source_key, l.url, l.last_price, l.last_regular_price, l.last_in_stock, l.last_checked_at
            FROM price_listings l WHERE l.product_id = $1 AND l.enabled`, [productId]);
 
     const offers = listings.map((l) => ({
         listingId: l.id, source: SOURCES[l.source_key]?.name ?? l.source_key, url: l.url,
-        price: num(l.last_price) ?? 0, inStock: l.last_in_stock === true, checkedAt: l.last_checked_at,
+        price: num(l.last_price) ?? 0, regularPrice: num(l.last_regular_price), inStock: l.last_in_stock === true, checkedAt: l.last_checked_at,
     }));
     const rule = {
         mode: product.mode, offsetPct: num(product.offset_pct), minPrice: num(product.min_price), maxPrice: num(product.max_price),
@@ -145,10 +208,23 @@ async function evaluateProduct(productId, { autoApply, now }) {
         await db.none(`UPDATE price_rules SET last_ref_price = $2, updated_at = NOW() WHERE product_id = $1`, [productId, d.lastRefPrice]);
     }
 
+    // 'follow': availability and the "was" price come from the supplier too.
+    let pageChanged = false;
+    if (rule.mode === 'follow' && autoApply && (d.action === 'out_of_stock' || d.reference)) {
+        pageChanged = await followStock(productId, d.action !== 'out_of_stock');
+        if (d.reference && await followCompareAt(productId, d.reference.regularPrice, d.target)) pageChanged = true;
+    }
+    const slugIfChanged = pageChanged ? product.slug : null;
+
+    if (d.action === 'out_of_stock') {
+        await db.none(`UPDATE price_rules SET pending_target = NULL, pending_since = NULL WHERE product_id = $1 AND pending_target IS NOT NULL`, [productId]);
+        return { action: 'hold', reason: d.reason, slug: slugIfChanged };
+    }
+
     if (d.action === 'wait') {
         await db.none(`UPDATE price_rules SET pending_target = $2, pending_since = $3, updated_at = NOW() WHERE product_id = $1`,
             [productId, d.target, now]);
-        return { action: 'wait' };
+        return { action: 'wait', slug: slugIfChanged };
     }
 
     if (d.action === 'noop') {
@@ -157,19 +233,19 @@ async function evaluateProduct(productId, { autoApply, now }) {
             // The market came back to our price: a queued change no longer applies.
             await t.none(`UPDATE price_changes SET status = 'superseded', decided_at = NOW() WHERE product_id = $1 AND status = 'pending'`, [productId]);
         });
-        return { action: 'noop' };
+        return { action: 'noop', slug: slugIfChanged };
     }
 
     if (d.action === 'hold') {
         // No usable market reading: an earlier "first sighting" must not confirm later.
         await db.none(`UPDATE price_rules SET pending_target = NULL, pending_since = NULL WHERE product_id = $1 AND pending_target IS NOT NULL`, [productId]);
-        return { action: 'hold', reason: d.reason };
+        return { action: 'hold', reason: d.reason, slug: slugIfChanged };
     }
 
     const reference = d.reference;
     if (d.action === 'apply' && autoApply) {
         const ok = await db.tx((t) => applyPrice(t, { productId, expectedOld: current, newPrice: d.target, reference, reason: detail }));
-        if (!ok) { log('price_changed_concurrently', { productId }); return { action: 'skip' }; }
+        if (!ok) { log('price_changed_concurrently', { productId }); return { action: 'skip', slug: slugIfChanged }; }
         return { action: 'applied', slug: product.slug };
     }
 
@@ -177,12 +253,12 @@ async function evaluateProduct(productId, { autoApply, now }) {
     const why = d.action === 'apply' ? `${detail}, dry_run` : detail;
     const existing = await db.oneOrNone(
         `SELECT id, new_price FROM price_changes WHERE product_id = $1 AND status = 'pending'`, [productId]);
-    if (existing && Number(existing.new_price) === d.target) return { action: 'queued' };
+    if (existing && Number(existing.new_price) === d.target) return { action: 'queued', slug: slugIfChanged };
     // An admin said no to exactly this price: do not ask again for 3 days.
     const rejected = await db.oneOrNone(
         `SELECT 1 FROM price_changes WHERE product_id = $1 AND status = 'rejected' AND new_price = $2
             AND decided_at > NOW() - make_interval(secs => $3)`, [productId, d.target, PENDING_MAX_AGE_MS / 1000]);
-    if (rejected) return { action: 'skip' };
+    if (rejected) return { action: 'skip', slug: slugIfChanged };
     try {
         await db.tx(async (t) => {
             await t.none(`UPDATE price_changes SET status = 'superseded', decided_at = NOW() WHERE product_id = $1 AND status = 'pending'`, [productId]);
@@ -195,7 +271,7 @@ async function evaluateProduct(productId, { autoApply, now }) {
         // An overlapping run queued it first (one pending row per product is enforced by an index).
         if (err.code !== '23505') throw err;
     }
-    return { action: 'queued' };
+    return { action: 'queued', slug: slugIfChanged };
 }
 
 export async function runPriceSync({
@@ -215,7 +291,8 @@ export async function runPriceSync({
         for (const productId of refreshed.touched) {
             if (remainingMs() < STOP_WHEN_REMAINING_MS / 2) break;
             const res = await evaluateProduct(productId, { autoApply, now });
-            if (res.action === 'applied') { summary.applied++; appliedSlugs.push(res.slug); }
+            if (res.slug) appliedSlugs.push(res.slug);
+            if (res.action === 'applied') summary.applied++;
             else if (res.action === 'queued') summary.queued++;
             else if (res.action === 'wait') summary.waiting++;
             else if (res.action === 'hold') summary.held++;

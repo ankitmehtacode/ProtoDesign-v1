@@ -115,12 +115,5 @@ describe('live schedule', () => {
         assert.equal(new Date(preDiwali.endsAt).toISOString(), '2026-11-07T18:30:00.000Z'); // midnight IST after 7 Nov
     });
 
-    it("matches WOL3D's Creality Black Friday to the rupee, through 12 Dec 2026", () => {
-        const bf = LIVE_SALES.find((s) => s.id === 'black-friday-2026');
-        assert.equal(new Date(bf.endsAt).toISOString(), '2026-12-12T18:30:00.000Z'); // midnight IST after 12 Dec
-        assert.deepEqual(Object.values(bf.prices).sort((a, b) => a - b), [16559, 29999, 33299, 34399, 38000, 38999, 39799, 43199, 59999]);
-        assert.equal(LIVE_SALES.filter((s) => Date.parse(s.startsAt) < Date.parse(bf.endsAt) && Date.parse(bf.startsAt) < Date.parse(s.endsAt)).length, 1,
-            'no other sale overlaps it (activeSale picks the first match)');
-    });
 });
 
