@@ -207,7 +207,7 @@ Parameters:
     Type: String
     Default: ENABLED
     AllowedValues: [ENABLED, DISABLED]
-  # Hourly market-linked repricing of printers (backend/src/services/price.sync.js).
+  # Market-linked repricing of printers every 15 minutes (backend/src/services/price.sync.js).
   # Reads trusted-source listings an admin attached in Admin → Pricing. DISABLED
   # stops the schedule without a code change.
   PriceSyncState:
@@ -298,14 +298,6 @@ Resources:
             Schedule: cron(30 3 * * ? *)
             State: !Ref CatalogSyncState
             Input: '{"source":"protodesign.catalog-sync"}'
-        # Reads the stalest trusted-source listings and reprices printers
-        # (backend/src/services/price.sync.js). Every hour, at :10.
-        PriceSyncSchedule:
-          Type: Schedule
-          Properties:
-            Schedule: cron(10 * * * ? *)
-            State: !Ref PriceSyncState
-            Input: '{"source":"protodesign.price-sync"}'
         # Prunes visit tracking and alerts on database size
         # (backend/src/services/leads.service.js). Every day at 04:00 IST.
         LeadMaintenanceSchedule:
@@ -354,12 +346,6 @@ Resources:
           Type: Schedule
           Properties:
             Schedule: cron(31 18 7 11 ? 2026)
-            Input: '{"source":"protodesign.festival-rebuild"}'
-        # The Creality Black Friday sale (black-friday-2026) ends with 12 Dec.
-        BlackFridayEndsRebuild:
-          Type: Schedule
-          Properties:
-            Schedule: cron(31 18 12 12 ? 2026)
             Input: '{"source":"protodesign.festival-rebuild"}'
       FunctionUrlConfig:
         AuthType: NONE
@@ -470,6 +456,51 @@ Resources:
   # Explicit log group so retention is bounded. Without this, Lambda
   # auto-creates one on first invoke with NO expiry -- logs (and their storage
   # cost) accumulate forever.
+  # The price sync on its own: it reads every seller page at one request a
+  # second per site (~60 s), far past the 20 s the web API is allowed. Same
+  # bundle and handler (app.ts dispatches on the event's source), but no
+  # public URL and only the settings the sync uses.
+  PriceSyncFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      FunctionName: !Sub '${FunctionName}-price-sync'
+      Handler: lambda.handler
+      CodeUri: ../backend
+      Timeout: 120
+      MemorySize: 512
+      Events:
+        # Reads every trusted-seller listing and reprices printers
+        # (backend/src/services/price.sync.js). Every 15 minutes: printers in
+        # 'follow' mode take the cheapest in-stock seller's price, and show out
+        # of stock when no seller has it.
+        PriceSyncSchedule:
+          Type: Schedule
+          Properties:
+            Schedule: rate(15 minutes)
+            State: !Ref PriceSyncState
+            Input: '{"source":"protodesign.price-sync"}'
+      Environment:
+        Variables:
+          NODE_ENV: production
+          DATABASE_URL: !Ref DatabaseUrl
+          PRICE_SYNC_AUTO_APPLY: !Ref PriceSyncAutoApply
+          VERCEL_DEPLOY_HOOK_URL: !Ref VercelDeployHookUrl
+          FRONTEND_URL: !Ref FrontendUrl
+          TELEGRAM_BOT_TOKEN: !Ref TelegramBotToken
+          TELEGRAM_WEBHOOK_SECRET: !Ref TelegramWebhookSecret
+          TELEGRAM_ADMIN_CHAT_IDS: !Ref TelegramAdminChatIds
+      Policies:
+        - Statement:
+            - Sid: WriteOwnLogsOnly
+              Effect: Allow
+              Action:
+                - logs:CreateLogGroup
+                - logs:CreateLogStream
+                - logs:PutLogEvents
+              Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${FunctionName}-price-sync:*'
+
   ApiFunctionLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:

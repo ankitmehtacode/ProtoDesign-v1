@@ -136,12 +136,23 @@ async function restock(t, orderId) {
           ORDER BY id FOR UPDATE`,
         [orderId]
     );
+    // A printer that follows a sold-out seller (price.sync.js) keeps stock 0:
+    // its returned units join the held stock that comes back when the seller restocks.
+    await t.none(
+        `UPDATE price_rules h
+            SET held_stock = h.held_stock + r.qty
+           FROM (SELECT product_id, SUM(quantity)::int AS qty
+                   FROM order_items WHERE order_id = $1 GROUP BY product_id) r
+          WHERE h.product_id = r.product_id AND h.held_stock IS NOT NULL`,
+        [orderId]
+    );
     await t.none(
         `UPDATE products p
             SET stock = COALESCE(p.stock, 0) + r.qty
            FROM (SELECT product_id, SUM(quantity)::int AS qty
                    FROM order_items WHERE order_id = $1 GROUP BY product_id) r
-          WHERE p.id = r.product_id`,
+          WHERE p.id = r.product_id
+            AND NOT EXISTS (SELECT 1 FROM price_rules h WHERE h.product_id = p.id AND h.held_stock IS NOT NULL)`,
         [orderId]
     );
 }

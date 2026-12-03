@@ -21,6 +21,9 @@
  *  8. If no trusted source has it in stock, we hold the price; optionally, when
  *     WE have stock, raise the last market price by scarcity_uplift_pct up to
  *     the MRP.
+ *
+ * 'follow' mode is for a printer we resell (decideFollow below): the trusted
+ * sellers' pages are the truth for both price and availability.
  */
 
 export const MAX_AGE_MS = 36 * 3600 * 1000;
@@ -47,7 +50,8 @@ const close = (a, b) => Math.abs(a - b) <= Math.max(a, b) * (DEADBAND_PCT / 100)
  * @returns {{ action: 'noop'|'apply'|'review'|'hold'|'wait', target: number|null, reference: Offer|null,
  *             reason: string, flags: string[], lastRefPrice: number|null }}
  */
-export function decide({ current, ourStock, rule, offers, pending, now }) {
+export function decide({ current, ourStock, rule, offers, pending, now, recentLow = null }) {
+    if (rule.mode === 'follow') return decideFollow({ current, rule, offers, pending, now, recentLow });
     const flags = [];
     const out = (action, reason, extra = {}) => ({
         action, reason, flags, target: null, reference: null, lastRefPrice: rule.lastRefPrice, ...extra,
@@ -99,5 +103,67 @@ export function decide({ current, ourStock, rule, offers, pending, now }) {
     if (Math.abs(change) > MAX_STEP_PCT) return result('review', 'exceeds_step');
     if (rule.mode === 'review') return result('review', 'review_mode');
     if (pending && now - pending.since <= CONFIRM_WINDOW_MS && close(pending.target, target)) return result('apply', 'confirmed');
+    return result('wait', 'awaiting_confirmation');
+}
+
+// Three 15-minute checks: a seller's "in stock" older than this no longer
+// counts, so we never sell on stock nobody has confirmed recently.
+export const FOLLOW_MAX_AGE_MS = 45 * 60 * 1000;
+
+/**
+ * 'follow': we resell what trusted sellers sell, at the cheapest in-stock
+ * seller's price (one seller or several: WOL3D, Ideal3D, 3Idea, Robocraze).
+ *  - No seller with it in stock means we cannot get it either: 'out_of_stock'.
+ *  - A RISE applies on the next run, with no confirmation: an offer that ended
+ *    must stop being sold at the offer price (an order taken at a price the
+ *    supplier no longer charges is a loss or a broken promise).
+ *  - A DROP up to MAX_STEP_PCT needs the same target on two runs, like 'auto';
+ *    a bigger drop waits for an admin, so a mistaken price cannot sell stock off,
+ *    unless it only returns to a price we sold at within FOLLOW_RECENT_PRICE_MS.
+ *  - min_price / max_price still bound the target when an admin sets them.
+ * The offset applies as in 'auto' (0 = the supplier's price exactly).
+ */
+export const FOLLOW_RECENT_PRICE_MS = 48 * 3600 * 1000;
+
+/**
+ * @param {number|null} [recentLow] lowest price we sold at in the last
+ *   FOLLOW_RECENT_PRICE_MS. A drop back to it or above is the cheaper seller
+ *   returning, not a mistake, so it needs no admin even if over MAX_STEP_PCT.
+ */
+export function decideFollow({ current, rule, offers, pending, now, recentLow = null }) {
+    const flags = [];
+    const out = (action, reason, extra = {}) => ({
+        action, reason, flags, target: null, reference: null, lastRefPrice: rule.lastRefPrice, ...extra,
+    });
+    if (!(current > 0)) return out('hold', 'no_current_price');
+
+    if (offers.length === 0) return out('hold', 'no_listing');
+    const fresh = offers.filter((o) => o.checkedAt && now - o.checkedAt <= FOLLOW_MAX_AGE_MS && o.price > 0);
+    if (fresh.length === 0) {
+        // Never read yet: wait for the first reading rather than pull the product.
+        if (offers.every((o) => !o.checkedAt)) return out('hold', 'no_fresh_data');
+        return out('out_of_stock', 'supplier_unreadable');
+    }
+    // Ties broken by seller name, so the same data always picks the same seller.
+    const inStock = fresh.filter((o) => o.inStock)
+        .sort((a, b) => a.price - b.price || String(a.source).localeCompare(String(b.source)) || String(a.listingId).localeCompare(String(b.listingId)));
+    const reference = inStock[0];
+    if (!reference) return out('out_of_stock', 'supplier_out_of_stock');
+    // The struck "was" price: the cheapest sellers' own pre-sale price, only when
+    // every seller at that price states the same one. Otherwise none.
+    const tied = inStock.filter((o) => o.price === reference.price);
+    const was = tied.every((o) => o.regularPrice > 0 && o.regularPrice === tied[0].regularPrice) ? tied[0].regularPrice : null;
+
+    let target = Math.round(reference.price * (1 + rule.offsetPct / 100));
+    if (rule.minPrice > 0 && target < rule.minPrice) { target = Math.ceil(rule.minPrice); flags.push('clamped_to_min'); }
+    if (rule.maxPrice > 0 && target > rule.maxPrice) { target = Math.floor(rule.maxPrice); flags.push('clamped_to_max'); }
+    const result = (action, reason) => out(action, reason, { target, reference, wasPrice: was, lastRefPrice: reference.price });
+
+    if (target === current) return result('noop', 'matches_supplier');
+    const change = pct(current, target);
+    // Every rise applies at once: selling below the seller's price is the loss this mode prevents.
+    if (change > 0) return result('apply', 'supplier_rise');
+    if (-change > MAX_STEP_PCT && !(recentLow > 0 && target >= recentLow)) return result('review', 'exceeds_step');
+    if (pending && now - pending.since <= CONFIRM_WINDOW_MS && pending.target === target) return result('apply', 'confirmed');
     return result('wait', 'awaiting_confirmation');
 }

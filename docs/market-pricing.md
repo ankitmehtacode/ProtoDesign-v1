@@ -9,9 +9,10 @@ Migration: `backend/migrations/021_market_pricing.sql`.
 
 ## How a price is decided
 
-Hourly (EventBridge, `PriceSyncSchedule`) the job reads the stalest seller
-listings that fit Lambda's 20 s limit (one request per second per site), then for
-each printer touched applies these rules in order (`engine.js`, all unit-tested):
+Every 15 minutes (EventBridge, `PriceSyncSchedule`) the job reads the seller
+listings (WooCommerce sellers in one batched request; others one page per second
+per site, in parallel across sites, within the API Lambda's 90 s), then for each printer touched whose rule is
+`auto` or `review` applies these rules in order (`engine.js`, all unit-tested):
 
 1. Only quotes read in the last 36 h count.
 2. Only **in-stock** quotes count. A sold-out cheap price is not a market price.
@@ -28,6 +29,55 @@ each printer touched applies these rules in order (`engine.js`, all unit-tested)
 Only `products.price` (the stored list price) changes. Festival discounts are
 applied at read time and are untouched. A price is written only if it still equals
 what the decision was based on, so an admin's manual edit always wins.
+
+## 'follow' mode: printers resold from trusted sellers
+
+Every 15 minutes (`PriceSyncSchedule`, `rate(15 minutes)`) the job reads every
+linked seller page: WOL3D (WooCommerce, one batched request), Ideal3D and
+Robocraze (Shopify feeds) and 3Idea (the schema.org product data on each page).
+For each printer whose rule is `follow` (`decideFollow` in `engine.js`):
+
+- Our price = the cheapest seller that has it in stock (offset 0), to the rupee.
+  Equal prices are broken by seller name, so the same data always picks the same
+  seller. A page titled as a pre-order does not count as stock.
+- A link whose product name changes (sellers reuse pages for other products)
+  stops counting and is reported as failing; remove and re-add it once checked.
+- A **rise** applies on that run, with no confirmation and no cap: an offer that
+  ended must stop being sold at the offer price.
+- A **drop** up to 10% applies once two runs agree (15 minutes); a bigger
+  drop waits for an admin, unless it returns to a price we sold at in the last
+  48 hours (the cheaper seller was briefly out of stock and is back).
+- **No seller has it**, counting only readings from the last 45 minutes (3 checks): our stock goes to 0 and the old
+  figure is kept in `price_rules.held_stock`. Units from an order cancelled
+  meanwhile join the hold. When a seller restocks, the held stock is added back, but
+  only once our price is no lower than that seller's. An admin's own stock edit clears
+  the hold (their figure is what gets held next). A hold left by a rule that no
+  longer follows a seller (mode changed, a change reverted, the listing removed)
+  is given back on the next run.
+- A printer we have at stock 0 when the sellers sell out has nothing held, so it
+  stays at 0 when they restock.
+- 2 failed reads in a row of any seller page (30 minutes) sends a Telegram alert.
+- Reverting an applied change switches the rule to `review`, so the printer stops
+  following sellers until it is set back to `follow`.
+- The struck "was" price is the cheapest sellers' own pre-sale price, only when
+  every seller at that price states the same one (WOL3D publishes it; Shopify
+  compare-at prices are not used, being set freely; 3Idea publishes none).
+- The MRP (`max_price`) still caps our price.
+- The job runs in its own Lambda (`PriceSyncFunction`, 120 s, no public URL);
+  the web API keeps its 20 s limit.
+- Festival sales must not list a `follow` printer (see `festival.js`): its price
+  already includes the seller's sale, and a fixed sale price would outlive it.
+
+Migration `024_follow_sellers.sql` links 56 printers to every trusted seller
+that sells the same model (144 links; each pair checked by name, Combo / AMS /
+bundle and price on 2026-12-03). Bundles with free filament follow only the
+seller that sells that bundle. Not linked, so priced by hand: ProtoDesign
+Kobra 3, Phrozen Sonic Mega 8K LCD and the Phrozen Wash & Cure Kit (no trusted
+seller lists them). robu.in answers automated reads with a Cloudflare challenge, so it
+is not a source; we do not route around a site's refusal.
+
+Residual risk: an order placed in the minutes between a seller changing and the
+next run is at the old price.
 
 ## Rollout (safe by default)
 

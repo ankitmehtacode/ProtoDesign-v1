@@ -25,10 +25,10 @@ interface Listing {
     checked_at: string | null; error: string | null; failures: number;
 }
 interface Preview {
-    action: "noop" | "apply" | "review" | "hold" | "wait"; target: number | null; reason: string; flags: string[];
+    action: "noop" | "apply" | "review" | "hold" | "wait" | "out_of_stock"; target: number | null; reason: string; flags: string[];
     reference: { source: string; url: string; price: number } | null;
 }
-interface Rule { mode: "auto" | "review" | "off"; offset_pct: number; min_price: number | null; max_price: number | null; scarcity_uplift_pct: number }
+interface Rule { mode: "follow" | "auto" | "review" | "off"; offset_pct: number; min_price: number | null; max_price: number | null; scarcity_uplift_pct: number }
 interface Row {
     id: string; name: string; slug: string; price: number; compare_at_price: number | null; stock: number;
     rule: Rule | null; listings: Listing[]; preview: Preview | null;
@@ -58,6 +58,11 @@ const REASONS: Record<string, string> = {
     clamped_to_max: "held at the MRP",
     only_we_have_stock: "only we have it in stock",
     scarcity_uplift: "scarcity uplift",
+    matches_supplier: "same as the seller",
+    supplier_rise: "the seller's price went up",
+    supplier_out_of_stock: "the seller is out of stock, so it shows out of stock here",
+    supplier_unreadable: "no seller's stock has been confirmed in the last 45 minutes, so it shows out of stock here",
+    no_listing: "no seller linked",
 };
 const why = (reason: string) => reason.split(", ").map((r) => REASONS[r] ?? r).join(" · ");
 
@@ -246,7 +251,7 @@ function PrinterRow({ p, data, open, onToggle, onChanged }: { p: Row; data: Over
                     ) : <span className="text-muted-foreground">{p.listings.length ? "none in stock" : "—"}</span>}
                 </td>
                 <td className="px-3 py-2.5 text-xs text-muted-foreground">{verdict}</td>
-                <td className="px-3 py-2.5">{p.rule ? <StatusBadge label={p.rule.mode} tone={p.rule.mode === "auto" ? "green" : p.rule.mode === "review" ? "amber" : "neutral"} /> : <span className="text-muted-foreground">—</span>}</td>
+                <td className="px-3 py-2.5">{p.rule ? <StatusBadge label={p.rule.mode} tone={p.rule.mode === "auto" || p.rule.mode === "follow" ? "green" : p.rule.mode === "review" ? "amber" : "neutral"} /> : <span className="text-muted-foreground">—</span>}</td>
             </tr>
             {open && <tr><td colSpan={5} className="bg-muted/20 px-5 py-4"><PrinterDetail key={JSON.stringify(p.rule)} p={p} data={data} onChanged={onChanged} /></td></tr>}
         </>
@@ -328,6 +333,7 @@ function PrinterDetail({ p, data, onChanged }: { p: Row; data: Overview; onChang
                         <Select value={rule.mode} onValueChange={(v) => setRule({ ...rule, mode: v as Rule["mode"] })}>
                             <SelectTrigger><SelectValue /></SelectTrigger>
                             <SelectContent>
+                                <SelectItem value="follow">Follow: the seller's price and stock</SelectItem>
                                 <SelectItem value="review">Review: I approve each change</SelectItem>
                                 <SelectItem value="auto">Auto: apply small changes</SelectItem>
                                 <SelectItem value="off">Off</SelectItem>

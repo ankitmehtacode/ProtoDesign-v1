@@ -514,7 +514,7 @@ router.put('/:id', authMiddleware, isAdmin, async (req, res, next) => {
         const subCategory = parseSubCategory(sub_category);
         const compareAtPrice = parseCompareAtPrice(compare_at_price);
 
-        const existing = await db.oneOrNone('SELECT id, slug, price, category FROM products WHERE id = $1', [req.params.id]);
+        const existing = await db.oneOrNone('SELECT id, slug, price, category, stock FROM products WHERE id = $1', [req.params.id]);
         if (!existing) return res.status(404).json({ error: 'Product not found' });
 
         // An editor loaded before list_price existed shows the festival price as
@@ -542,6 +542,11 @@ router.put('/:id', authMiddleware, isAdmin, async (req, res, next) => {
                 [name, description, short_description, price, category, subCategory, newStock, specifications,
                  is_archived === true || is_archived === 'true', slug, req.params.id, stockWas ?? null]
             );
+            // Stock held while a followed seller is sold out (price.sync.js): an admin's
+            // own stock change is the new truth, and the next sync holds that instead.
+            if (newStock !== (stockWas ?? existing.stock)) {
+                await t.none('UPDATE price_rules SET held_stock = NULL WHERE product_id = $1 AND held_stock IS NOT NULL', [req.params.id]);
+            }
 
             if (compareAtPrice !== undefined) {
                 await t.none('UPDATE products SET compare_at_price = $1 WHERE id = $2', [compareAtPrice, req.params.id]);
