@@ -1,17 +1,17 @@
 /**
- * Market-linked printer pricing. Hourly, an EventBridge-scheduled invoke of the
- * API function (infra/template.yaml, PriceSyncSchedule) dispatched in app.ts on
- * PRICE_SYNC_EVENT_SOURCE:
+ * Market-linked printer pricing. Every 15 minutes, an EventBridge-scheduled
+ * invoke of the API function (infra/template.yaml, PriceSyncSchedule)
+ * dispatched in app.ts on PRICE_SYNC_EVENT_SOURCE:
  *
- *   1. read the stalest trusted-source listings that fit the time budget
- *      (Lambda has 20 s, so each run covers a slice, oldest first)
+ *   1. read the trusted-seller listings (WooCommerce sellers in one batched
+ *      request; others a page a second per site, stalest first, within 90 s)
  *   2. for each product touched, decide() what its price should be
  *      (rules and reasoning: services/pricing/engine.js)
  *   3. apply it, or queue it for an admin, and record why in price_changes
  *
  * Safety properties, each enforced below:
  *  - Dry run by default: nothing changes a price unless PRICE_SYNC_AUTO_APPLY
- *    is 'true' AND the product's rule is 'auto'. Otherwise changes are queued.
+ *    is 'true' AND the product's rule is 'auto' or 'follow'. Otherwise changes are queued.
  *  - A price is only written if it still equals what the decision was based on
  *    (an admin edit made meanwhile wins; the run skips and logs it).
  *  - Every applied change keeps old_price, so any change can be reverted.
@@ -29,10 +29,12 @@ import { notifyAdmin } from './telegram.service.js';
 export const PRICE_SYNC_EVENT_SOURCE = 'protodesign.price-sync';
 
 const HOST_SPACING_MS = 1000;
-// Must exceed the 8 s request timeout, or a slow storefront can run Lambda out of time.
-const STOP_WHEN_REMAINING_MS = 10_000;
-const MAX_LISTINGS_PER_RUN = 40;
-// Consecutive failed reads (15 minutes at one run per 5) before an admin is told.
+// Page-at-a-time reads stop here, leaving time for evaluation and the site
+// rebuild (KEEP_FOR_REBUILD_MS); more than the 8 s request timeout.
+const STOP_WHEN_REMAINING_MS = 25_000;
+// Per page-at-a-time source per run: at one page a second, ~50 s of Lambda's 90 s.
+const MAX_LISTINGS_PER_RUN = 60;
+// Consecutive failed reads (45 minutes at one run per 15) before an admin is told.
 // A 'follow' printer goes out of stock after 2 hours unread (FOLLOW_MAX_AGE_MS).
 const FAILURE_ALERT_AT = 3;
 // The site rebuild request (site.rebuild.js) may take up to 12 s; it must fit

@@ -9,9 +9,9 @@ Migration: `backend/migrations/021_market_pricing.sql`.
 
 ## How a price is decided
 
-Every 5 minutes (EventBridge, `PriceSyncSchedule`) the job reads the seller
-listings (WooCommerce sellers in one batched request; others one page per second,
-stalest first, within Lambda's 20 s), then for each printer touched whose rule is
+Every 15 minutes (EventBridge, `PriceSyncSchedule`) the job reads the seller
+listings (WooCommerce sellers in one batched request; others one page per second
+per site, in parallel across sites, within the API Lambda's 90 s), then for each printer touched whose rule is
 `auto` or `review` applies these rules in order (`engine.js`, all unit-tested):
 
 1. Only quotes read in the last 36 h count.
@@ -30,41 +30,45 @@ Only `products.price` (the stored list price) changes. Festival discounts are
 applied at read time and are untouched. A price is written only if it still equals
 what the decision was based on, so an admin's manual edit always wins.
 
-## 'follow' mode: printers resold from WOL3D
+## 'follow' mode: printers resold from trusted sellers
 
-Every 5 minutes (`PriceSyncSchedule`, `rate(5 minutes)`) the job reads every
-WOL3D listing in one batched Store API request, then for each printer whose rule
-is `follow` (`decideFollow` in `engine.js`):
+Every 15 minutes (`PriceSyncSchedule`, `rate(15 minutes)`) the job reads every
+linked seller page: WOL3D (WooCommerce, one batched request), Ideal3D and
+Robocraze (Shopify feeds) and 3Idea (the schema.org product data on each page).
+For each printer whose rule is `follow` (`decideFollow` in `engine.js`):
 
-- Our price = WOL3D's price (offset 0), to the rupee.
+- Our price = the cheapest seller that has it in stock (offset 0), to the rupee.
 - A **rise** applies on that run, with no confirmation and no cap: an offer that
   ended must stop being sold at the offer price.
-- A **drop** up to 10% applies once two runs agree (about 10 minutes); a bigger
+- A **drop** up to 10% applies once two runs agree (15 minutes); a bigger
   drop waits for an admin.
-- WOL3D **sold out** (or unreadable for 2 hours): our stock goes to 0 and the old
+- **No seller has it** (or none could be read for 2 hours): our stock goes to 0 and the old
   figure is kept in `price_rules.held_stock`. Units from an order cancelled
-  meanwhile join the hold. When WOL3D restocks, the held stock is added back, but
-  only once our price is no lower than WOL3D's. An admin's own stock edit clears
+  meanwhile join the hold. When a seller restocks, the held stock is added back, but
+  only once our price is no lower than that seller's. An admin's own stock edit clears
   the hold (their figure is what gets held next). A hold left by a rule that no
   longer follows a seller (mode changed, a change reverted, the listing removed)
   is given back on the next run.
-- A printer we have at stock 0 when WOL3D sells out has nothing held, so it stays
-  at 0 when WOL3D restocks.
-- 15 minutes of failed reads sends a Telegram alert to the admins.
+- A printer we have at stock 0 when the sellers sell out has nothing held, so it
+  stays at 0 when they restock.
+- 3 failed reads in a row of any seller page (45 minutes) sends a Telegram alert.
 - Reverting an applied change switches the rule to `review`, so the printer stops
-  following WOL3D until it is set back to `follow`.
-- The struck "was" price is WOL3D's own pre-sale price, or none.
+  following sellers until it is set back to `follow`.
+- The struck "was" price is the cheapest seller's own pre-sale price (WOL3D and
+  Shopify sellers publish one; 3Idea's product data does not), or none.
 - Festival sales must not list a `follow` printer (see `festival.js`): its price
   already includes the seller's sale, and a fixed sale price would outlive it.
 
-Migration `024_follow_wol3d.sql` links the 54 printers WOL3D sells. The 5 it does
-not (Bambu H2D without AMS, Anycubic Kobra 3, Phrozen Sonic Mega 8K LCD, Sonic
-Mini 8K S, Phrozen Wash & Cure Kit) keep manual prices; robu.in, which stocks
-some of them, answers automated reads with a Cloudflare challenge, so it is not
-a source.
+Migration `024_follow_sellers.sql` links 56 printers to every trusted seller
+that sells the same model (144 links; each pair checked by name, Combo / AMS /
+bundle and price on 2026-12-03). Bundles with free filament follow only the
+seller that sells that bundle. Not linked, so priced by hand: ProtoDesign
+Kobra 3, Phrozen Sonic Mega 8K LCD and the Phrozen Wash & Cure Kit (no trusted
+seller lists them). robu.in answers automated reads with a Cloudflare challenge, so it
+is not a source; we do not route around a site's refusal.
 
-Residual risk: an order placed in the minutes between WOL3D changing and the next
-run is at the old price.
+Residual risk: an order placed in the minutes between a seller changing and the
+next run is at the old price.
 
 ## Rollout (safe by default)
 

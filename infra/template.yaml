@@ -289,6 +289,9 @@ Resources:
     Properties:
       FunctionName: !Ref FunctionName
       Handler: lambda.handler
+      # Above the global 20 s for the price sync, which reads every seller page
+      # at one request a second per site (~50 s). Web requests finish far sooner.
+      Timeout: 90
       CodeUri: ../backend
       Events:
         CatalogSyncSchedule:
@@ -298,14 +301,14 @@ Resources:
             Schedule: cron(30 3 * * ? *)
             State: !Ref CatalogSyncState
             Input: '{"source":"protodesign.catalog-sync"}'
-        # Reads the stalest trusted-source listings and reprices printers
-        # (backend/src/services/price.sync.js). Every 5 minutes: printers in
-        # 'follow' mode track the seller's price and stock (one batched request
-        # per WooCommerce seller per run).
+        # Reads every trusted-seller listing and reprices printers
+        # (backend/src/services/price.sync.js). Every 15 minutes: printers in
+        # 'follow' mode take the cheapest in-stock seller's price, and show out
+        # of stock when no seller has it.
         PriceSyncSchedule:
           Type: Schedule
           Properties:
-            Schedule: rate(5 minutes)
+            Schedule: rate(15 minutes)
             State: !Ref PriceSyncState
             Input: '{"source":"protodesign.price-sync"}'
         # Prunes visit tracking and alerts on database size

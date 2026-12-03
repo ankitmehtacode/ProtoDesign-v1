@@ -435,6 +435,26 @@ describe("runPriceSync: 'follow' rules (printers resold from WOL3D)", () => {
         assert.deepEqual(await productRow(id), { price: '30899.00', stock: 2, compare_at_price: null });
     });
 
+    it('takes the cheapest seller with stock, and stays on sale while any seller has it', async () => {
+        const id = await seedPrinter({ price: 30000, stock: 2, mode: 'follow' });
+        await attach(id, 'wol3d', WOL);
+        await attach(id, 'robocraze', ROBO);
+        market[WOL_FEED] = wooSale('a1-mini', 29000, false);       // cheapest, but sold out
+        market[ROBO_FEED] = shopify(31000, true);
+        await live();
+        assert.deepEqual(await productRow(id), { price: '31000.00', stock: 2, compare_at_price: null });
+
+        market[WOL_FEED] = wooSale('a1-mini', 30500, true);        // back, and now cheapest: a 1.6% drop
+        await live();
+        await live();                                               // drops apply on the second matching run
+        assert.equal(await priceOf(id), 30500);
+
+        market[WOL_FEED] = wooSale('a1-mini', 30500, false);
+        market[ROBO_FEED] = shopify(31000, false);                  // nobody has it
+        await live();
+        assert.equal((await productRow(id)).stock, 0);
+    });
+
     it('accepts follow as a rule without limits from the admin API', async () => {
         const admin = await seedUser(true);
         const id = await seedPrinter({ mode: 'review' });

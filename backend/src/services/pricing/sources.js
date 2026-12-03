@@ -4,8 +4,9 @@
  * "Trusted" is an allowlist in code, not data: adding a source is a reviewed
  * change, and no admin account (or leaked token) can make the server fetch an
  * arbitrary host. Each source is read through its storefront's own public,
- * structured product feed -- never by scraping rendered HTML, which breaks
- * silently and can return a struck-through MRP as the price.
+ * structured product data -- a JSON feed, or the schema.org Product record a
+ * page publishes for search engines -- never by scraping visible page text,
+ * which breaks silently and can return a struck-through MRP as the price.
  *
  * What is deliberately NOT here, and why:
  *  - Amazon / Flipkart: marketplaces whose terms forbid automated price reads,
@@ -36,6 +37,21 @@ export const SOURCES = {
         adapter: 'woocommerce',
         note: 'Bambu Lab reseller in India (WooCommerce Store API).',
     },
+    ideal3d: {
+        name: 'Ideal3D',
+        hosts: ['ideal3d.in', 'www.ideal3d.in'],
+        adapter: 'shopify',
+        note: 'Bambu Lab authorised dealer in India (Shopify feed).',
+    },
+    threeidea: {
+        name: '3Idea',
+        hosts: ['www.3idea.in', '3idea.in'],
+        adapter: 'jsonld',
+        // Checked 2026-12-03 on 30 printer pages: the schema.org price is the
+        // selling price (not the MRP) and its availability matched the page's
+        // own "Out of stock" label every time.
+        note: 'Mumbai 3D printer retailer (schema.org product data on each page).',
+    },
 };
 
 export class ListingError extends Error {}
@@ -64,9 +80,30 @@ export function parseListingUrl(raw) {
         const variantId = /^\d{5,20}$/.test(u.searchParams.get('variant') ?? '') ? u.searchParams.get('variant') : null;
         return { sourceKey, handle: m[1].toLowerCase(), variantId, url: `https://${host}/products/${m[1].toLowerCase()}` };
     }
+    if (adapter === 'jsonld') {
+        const m = path.match(/^\/product-detail\/([a-z0-9][a-z0-9-]*)$/i);
+        if (!m) throw new ListingError('Use the product page link (…/product-detail/<name>)');
+        return { sourceKey, handle: m[1].toLowerCase(), variantId: null, url: `https://${host}/product-detail/${m[1].toLowerCase()}` };
+    }
     const m = path.match(/^\/product\/([a-z0-9][a-z0-9-]*)$/i);
     if (!m) throw new ListingError('Use the product page link (…/product/<name>)');
     return { sourceKey, handle: m[1].toLowerCase(), variantId: null, url: `https://${host}/product/${m[1].toLowerCase()}/` };
+}
+
+/** GET a page's text, under the same rules as getJson. */
+async function getText(fetchImpl, url) {
+    const res = await fetchImpl(url, {
+        headers: { 'user-agent': USER_AGENT, accept: 'text/html' },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (res.status >= 300 && res.status < 400) throw new ListingError('The page has moved; update its link');
+    if (res.status === 404) throw new ListingError('The page no longer exists');
+    if (res.status === 403 || res.status === 429) throw new ListingError(`Blocked by the site (HTTP ${res.status})`);
+    if (!res.ok) throw new ListingError(`The site answered HTTP ${res.status}`);
+    const text = await res.text();
+    if (text.length > MAX_BODY_BYTES) throw new ListingError('Response too large');
+    return text;
 }
 
 /** GET a JSON document. Redirects are errors: a moved page must be re-linked, and a redirect must never leave the allowlist. */
@@ -97,7 +134,39 @@ export function parseShopify(product, variantId) {
     // Shopify's .js feed prices are integer paise.
     const price = Number(variant.price) / 100;
     if (!Number.isFinite(price) || price <= 0) throw new ListingError('The page has no usable price');
-    return { price, inStock: variant.available === true, title: String(product.title ?? '').slice(0, 200) };
+    // The price before the seller's own sale; null when it is not on sale.
+    const compare = Number(variant.compare_at_price) / 100;
+    const regularPrice = Number.isFinite(compare) && compare > price ? compare : null;
+    return { price, regularPrice, inStock: variant.available === true, title: String(product.title ?? '').slice(0, 200) };
+}
+
+const IN_STOCK = new Set(['InStock', 'LimitedAvailability', 'OnlineOnly']);
+/**
+ * Reads the schema.org Product record a page publishes (<script type="application/ld+json">).
+ * Exactly one Product with exactly one INR offer, or it refuses: a page listing
+ * several options would otherwise quote the wrong one.
+ * @returns {{ price: number, regularPrice: null, inStock: boolean, title: string }} rupees incl. GST
+ */
+export function parseJsonLd(html) {
+    const products = [];
+    for (const m of String(html).matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+        let doc;
+        // Some sites put raw line breaks inside JSON strings, which JSON.parse
+        // rejects; as whitespace they change nothing a price depends on.
+        try { doc = JSON.parse(m[1].replace(/[\u0000-\u001f]+/g, ' ')); } catch { continue; }
+        const nodes = [doc].flat().flatMap((n) => (Array.isArray(n?.['@graph']) ? n['@graph'] : [n]));
+        for (const n of nodes) if ([n?.['@type']].flat().includes('Product')) products.push(n);
+    }
+    if (products.length !== 1) throw new ListingError(products.length ? 'The page describes several products' : 'The page has no product data');
+    const [product] = products;
+    const offers = [product.offers].flat().filter(Boolean);
+    if (offers.length !== 1) throw new ListingError('The page has several offers (options); pick a single-option page');
+    const [offer] = offers;
+    if (offer.priceCurrency !== 'INR') throw new ListingError('The page is not priced in INR');
+    const price = Number(offer.price);
+    if (!Number.isFinite(price) || price <= 0) throw new ListingError('The page has no usable price');
+    const availability = String(offer.availability ?? '').split('/').pop();
+    return { price, regularPrice: null, inStock: IN_STOCK.has(availability), title: decodeEntities(String(product.name ?? '')).slice(0, 200) };
 }
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
@@ -193,5 +262,6 @@ export async function fetchOffer(listing, fetchImpl = globalThis.fetch) {
     if (source.adapter === 'shopify') {
         return parseShopify(await getJson(fetchImpl, `${origin}/products/${handle}.js`), listing.variant_id ?? variantId);
     }
+    if (source.adapter === 'jsonld') return parseJsonLd(await getText(fetchImpl, url));
     return parseWoo(await getJson(fetchImpl, `${origin}/wp-json/wc/store/v1/products?slug=${encodeURIComponent(handle)}`), handle);
 }

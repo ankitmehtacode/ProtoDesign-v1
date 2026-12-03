@@ -5,7 +5,8 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ListingError, fetchOffer, fetchWooBatch, parseListingUrl, parseShopify, parseWoo, WOO_BATCH_SIZE } from '../src/services/pricing/sources.js';
+import { readFileSync } from 'node:fs';
+import { ListingError, fetchOffer, fetchWooBatch, parseJsonLd, parseListingUrl, parseShopify, parseWoo, SOURCES, WOO_BATCH_SIZE } from '../src/services/pricing/sources.js';
 
 describe('parseListingUrl', () => {
     it('accepts product pages on trusted hosts and normalises them', () => {
@@ -35,7 +36,8 @@ describe('parseShopify', () => {
 
     it('converts paise to rupees and reads availability', () => {
         assert.deepEqual(parseShopify(product([{ id: 1, price: 2149900, available: false }]), null),
-            { price: 21499, inStock: false, title: 'Bambu Lab A1 Mini 3D Printer' });
+            { price: 21499, regularPrice: null, inStock: false, title: 'Bambu Lab A1 Mini 3D Printer' });
+        assert.equal(parseShopify(product([{ id: 1, price: 2149900, compare_at_price: 2299900, available: true }]), null).regularPrice, 22999);
     });
 
     it('needs an explicit variant when there are several', () => {
@@ -151,5 +153,68 @@ describe('fetchWooBatch', () => {
         const res = await fetchWooBatch('wol3d', [listing('1', 'a'), listing('2', 'b')], async () => new Response('x', { status: 403 }));
         assert.deepEqual([...res.values()].map((r) => r.ok), [false, false]);
         assert.match(res.get('1').error, /403/);
+    });
+});
+
+describe('parseJsonLd (3Idea)', () => {
+    // Shape and quirks of www.3idea.in product pages, 2026-12-03: a raw line
+    // break inside a JSON string, and a second LocalBusiness record.
+    const page = ({ price = '204999.00', availability = 'https://schema.org/InStock', currency = 'INR', extra = '' } = {}) => `<html><head>
+<script type="application/ld+json">{
+  "@context": "https://schema.org/", "@type": "Product", "name": "Bambu Lab H2D 3D Printer",
+  "description": "Dual nozzle
+  printer",
+  "offers": { "@type": "Offer", "priceCurrency": "${currency}", "price": "${price}", "availability": "${availability}" }
+}</script>
+<script type="application/ld+json">{ "@context": "https://schema.org", "@type": "LocalBusiness", "name": "3Idea" }</script>${extra}
+</head><body>MRP : ₹299,999.00</body></html>`;
+
+    it('reads the selling price and availability, tolerating raw line breaks', () => {
+        assert.deepEqual(parseJsonLd(page()), { price: 204999, regularPrice: null, inStock: true, title: 'Bambu Lab H2D 3D Printer' });
+        assert.equal(parseJsonLd(page({ availability: 'https://schema.org/OutOfStock' })).inStock, false);
+        assert.equal(parseJsonLd(page({ availability: 'https://schema.org/PreOrder' })).inStock, false);
+    });
+
+    it('refuses pages it cannot read unambiguously', () => {
+        assert.throws(() => parseJsonLd('<html></html>'), /no product data/);
+        assert.throws(() => parseJsonLd(page({ currency: 'USD' })), /INR/);
+        assert.throws(() => parseJsonLd(page({ price: '0' })), /usable price/);
+        const two = page({ extra: '<script type="application/ld+json">{"@type":"Product","name":"x","offers":{"price":"1","priceCurrency":"INR"}}</script>' });
+        assert.throws(() => parseJsonLd(two), /several products/);
+    });
+
+    it('accepts only 3Idea product-detail links', () => {
+        assert.deepEqual(parseListingUrl('https://www.3idea.in/product-detail/bambu-lab-h2d-3d-printer'), {
+            sourceKey: 'threeidea', handle: 'bambu-lab-h2d-3d-printer', variantId: null, url: 'https://www.3idea.in/product-detail/bambu-lab-h2d-3d-printer' });
+        assert.throws(() => parseListingUrl('https://www.3idea.in/brand/bambulab'), /product-detail/);
+    });
+
+    it('fetches the page itself, without following redirects', async () => {
+        let asked;
+        const res = await fetchOffer({ source_key: 'threeidea', url: 'https://www.3idea.in/product-detail/bambu-lab-h2d-3d-printer' },
+            async (url, init) => { asked = [String(url), init.redirect]; return new Response(page()); });
+        assert.deepEqual(asked, ['https://www.3idea.in/product-detail/bambu-lab-h2d-3d-printer', 'manual']);
+        assert.equal(res.price, 204999);
+    });
+});
+
+describe('migration 024 seller links', () => {
+    const sql = readFileSync(new URL('../migrations/024_follow_sellers.sql', import.meta.url), 'utf8');
+    const links = [...sql.matchAll(/^\s+\('([0-9a-f-]{36})', '([a-z0-9]+)', '([^']+)', (NULL|'\d+')\)/gm)];
+
+    it('every link passes the allowlist check the job applies, under its own source', () => {
+        assert.equal(links.length, 144);
+        for (const [, , sourceKey, url, variant] of links) {
+            const parsed = parseListingUrl(url);
+            assert.equal(parsed.sourceKey, sourceKey, url);
+            assert.equal(parsed.url, url, 'stored in canonical form');
+            assert.ok(SOURCES[sourceKey]);
+            if (variant !== 'NULL') assert.equal(SOURCES[sourceKey].adapter, 'shopify');
+        }
+    });
+
+    it('links each product to a seller at most once', () => {
+        const pairs = links.map(([, id, source]) => `${id} ${source}`);
+        assert.equal(new Set(pairs).size, pairs.length);
     });
 });

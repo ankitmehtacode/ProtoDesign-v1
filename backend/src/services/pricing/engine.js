@@ -112,8 +112,9 @@ export function decide({ current, ourStock, rule, offers, pending, now }) {
 export const FOLLOW_MAX_AGE_MS = 2 * 3600 * 1000;
 
 /**
- * 'follow': we resell what the supplier sells, at the supplier's price.
- *  - The supplier selling out means we cannot get it either: 'out_of_stock'.
+ * 'follow': we resell what trusted sellers sell, at the cheapest in-stock
+ * seller's price (one seller or several: WOL3D, Ideal3D, 3Idea, Robocraze).
+ *  - No seller with it in stock means we cannot get it either: 'out_of_stock'.
  *  - A RISE applies on the next run, with no confirmation: an offer that ended
  *    must stop being sold at the offer price (an order taken at a price the
  *    supplier no longer charges is a loss or a broken promise).
