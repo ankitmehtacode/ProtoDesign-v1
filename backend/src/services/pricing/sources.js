@@ -13,11 +13,16 @@
  *    and whose "price" is a rotating third-party seller.
  *  - robu.in: answers automated clients with a 403 bot wall. We do not route
  *    around a site's refusal; its prices can still be entered by hand.
+ * The one exception is a source marked `relay`: the seller agreed to be read
+ * and only their firewall refuses our server, so a refused request is retried
+ * through relay.js.
  * Adding a source: one entry below + an adapter if its platform is new, then a
  * fixture test in test/price.sources.test.mjs.
  *
  * Every listed price is rupees INCLUDING GST, the same basis as products.price.
  */
+
+import { RelayError, relayConfigured, relayGetText } from './relay.js';
 
 const REQUEST_TIMEOUT_MS = 8000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
@@ -35,6 +40,9 @@ export const SOURCES = {
         name: 'WOL3D',
         hosts: ['wol3d.com', 'www.wol3d.com'],
         adapter: 'woocommerce',
+        // Cloudflare refuses AWS addresses (403); WOL3D let us read their prices
+        // whichever way works (owner, 2026-12-04). See relay.js.
+        relay: true,
         note: 'Bambu Lab reseller in India (WooCommerce Store API).',
     },
     ideal3d: {
@@ -54,7 +62,10 @@ export const SOURCES = {
     },
 };
 
-export class ListingError extends Error {}
+export class ListingError extends Error {
+    /** @param {string} message @param {{ blocked?: boolean }} [opts] blocked: the site refused us (403/429), so a `relay` source may retry. */
+    constructor(message, { blocked = false } = {}) { super(message); this.blocked = blocked; }
+}
 
 /**
  * Validates an admin-supplied product URL against the allowlist.
@@ -99,15 +110,40 @@ async function getText(fetchImpl, url) {
     });
     if (res.status >= 300 && res.status < 400) throw new ListingError('The page has moved; update its link');
     if (res.status === 404) throw new ListingError('The page no longer exists');
-    if (res.status === 403 || res.status === 429) throw new ListingError(`Blocked by the site (HTTP ${res.status})`);
+    if (res.status === 403 || res.status === 429) throw new ListingError(`Blocked by the site (HTTP ${res.status})`, { blocked: true });
     if (!res.ok) throw new ListingError(`The site answered HTTP ${res.status}`);
     const text = await res.text();
     if (text.length > MAX_BODY_BYTES) throw new ListingError('Response too large');
     return text;
 }
 
+const parseJsonBody = (text) => {
+    if (text.length > MAX_BODY_BYTES) throw new ListingError('Response too large');
+    try { return JSON.parse(text); } catch { throw new ListingError('The site did not return JSON'); }
+};
+
+/**
+ * GET a JSON document; for a `relay` source, a refused request is retried
+ * through relay.js. Redirects are errors either way.
+ */
+async function getJson(fetchImpl, url, source) {
+    try {
+        return await getJsonDirect(fetchImpl, url);
+    } catch (err) {
+        if (!(err instanceof ListingError) || !err.blocked || !source?.relay) throw err;
+        if (!relayConfigured()) throw new ListingError(`${err.message}; relay not configured (FIRECRAWL_API_KEY)`);
+        try {
+            return parseJsonBody(await relayGetText(fetchImpl, url));
+        } catch (relayErr) {
+            if (relayErr instanceof RelayError) throw new ListingError(`${err.message}; ${relayErr.message}`);
+            if (relayErr instanceof ListingError) throw relayErr;
+            throw new ListingError(`${err.message}; relay unreachable (${relayErr.name})`);
+        }
+    }
+}
+
 /** GET a JSON document. Redirects are errors: a moved page must be re-linked, and a redirect must never leave the allowlist. */
-async function getJson(fetchImpl, url) {
+async function getJsonDirect(fetchImpl, url) {
     const res = await fetchImpl(url, {
         headers: { 'user-agent': USER_AGENT, accept: 'application/json' },
         redirect: 'manual',
@@ -115,11 +151,9 @@ async function getJson(fetchImpl, url) {
     });
     if (res.status >= 300 && res.status < 400) throw new ListingError('The page has moved; update its link');
     if (res.status === 404) throw new ListingError('The page no longer exists');
-    if (res.status === 403 || res.status === 429) throw new ListingError(`Blocked by the site (HTTP ${res.status})`);
+    if (res.status === 403 || res.status === 429) throw new ListingError(`Blocked by the site (HTTP ${res.status})`, { blocked: true });
     if (!res.ok) throw new ListingError(`The site answered HTTP ${res.status}`);
-    const text = await res.text();
-    if (text.length > MAX_BODY_BYTES) throw new ListingError('Response too large');
-    try { return JSON.parse(text); } catch { throw new ListingError('The site did not return JSON'); }
+    return parseJsonBody(await res.text());
 }
 
 /** @returns {{ price: number, inStock: boolean, title: string }} rupees incl. GST */
@@ -210,6 +244,9 @@ export function parseWoo(products, slug) {
 
 // The Store API's own page-size limit.
 export const WOO_BATCH_SIZE = 100;
+// Only the fields parseWoo reads (WordPress REST `_fields`): 54 printers come
+// back in ~23 KB instead of ~1.5 MB, far under MAX_BODY_BYTES at any batch size.
+export const WOO_FIELDS = '_fields=slug,name,type,is_in_stock,is_purchasable,prices';
 
 /**
  * Reads many WooCommerce listings of one source in one request per 100, which
@@ -242,7 +279,7 @@ export async function fetchWooBatch(sourceKey, listings, fetchImpl = globalThis.
         const slugs = chunk.map((c) => encodeURIComponent(c.slug)).join(',');
         let products;
         try {
-            products = await getJson(fetchImpl, `${origin}/wp-json/wc/store/v1/products?slug=${slugs}&per_page=${WOO_BATCH_SIZE}`);
+            products = await getJson(fetchImpl, `${origin}/wp-json/wc/store/v1/products?slug=${slugs}&per_page=${WOO_BATCH_SIZE}&${WOO_FIELDS}`, source);
             if (!Array.isArray(products)) throw new ListingError('The site did not return a product list');
         } catch (err) {
             for (const c of chunk) results.set(c.id, { ok: false, error: err.message });
@@ -267,8 +304,8 @@ export async function fetchOffer(listing, fetchImpl = globalThis.fetch) {
     const origin = new URL(url).origin;
 
     if (source.adapter === 'shopify') {
-        return parseShopify(await getJson(fetchImpl, `${origin}/products/${handle}.js`), listing.variant_id ?? variantId);
+        return parseShopify(await getJson(fetchImpl, `${origin}/products/${handle}.js`, source), listing.variant_id ?? variantId);
     }
     if (source.adapter === 'jsonld') return parseJsonLd(await getText(fetchImpl, url));
-    return parseWoo(await getJson(fetchImpl, `${origin}/wp-json/wc/store/v1/products?slug=${encodeURIComponent(handle)}`), handle);
+    return parseWoo(await getJson(fetchImpl, `${origin}/wp-json/wc/store/v1/products?slug=${encodeURIComponent(handle)}&${WOO_FIELDS}`, source), handle);
 }
