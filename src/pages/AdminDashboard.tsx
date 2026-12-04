@@ -10,11 +10,13 @@ import { Overview } from "@/components/admin/Overview";
 import { OrdersSection } from "@/components/admin/OrdersSection";
 import { QuotesSection } from "@/components/admin/QuotesSection";
 import { LeadsSection } from "@/components/admin/LeadsSection";
+import { CRM_PEOPLE_KEY, CustomersSection } from "@/components/admin/CustomersSection";
 import { SearchDemandSection } from "@/components/admin/SearchDemandSection";
 import { ProductsSection } from "@/components/admin/ProductsSection";
 import { PricingSection } from "@/components/admin/PricingSection";
 import { PageHeader } from "@/components/admin/ui";
 import { AdminOrder, AdminProduct, AdminQuote, AdminSection, SECTIONS, TO_FULFIL, stockState } from "@/components/admin/model";
+import type { Person } from "@/lib/crm";
 
 /*
  * Admin: checks the signed-in user is an admin, loads orders, quotes and the
@@ -48,6 +50,15 @@ export default function AdminDashboard() {
         retry: false,
     });
     const pendingPrices = pricing.data?.pending.length ?? 0;
+    // Shares its cache (and its one-minute refresh) with the Customers section.
+    const crm = useQuery({
+        queryKey: CRM_PEOPLE_KEY,
+        queryFn: () => apiService.request("/crm/people") as Promise<{ people: Person[] }>,
+        enabled: allowed,
+        refetchInterval: 60_000,
+        retry: false,
+    });
+    const waiting = crm.data?.people.filter((p) => p.waiting.length > 0).length ?? 0;
 
     const load = useCallback(async () => {
         setRefreshing(true);
@@ -57,6 +68,8 @@ export default function AdminDashboard() {
         void queryClient.invalidateQueries({ queryKey: ["leads-reorders"] });
         void queryClient.invalidateQueries({ queryKey: ["leads-ads"] });
         void queryClient.invalidateQueries({ queryKey: ["pricing"] });
+        void queryClient.invalidateQueries({ queryKey: CRM_PEOPLE_KEY });
+        void queryClient.invalidateQueries({ queryKey: ["crm-person"] });
         try {
             const [o, q, p] = await Promise.all([
                 apiService.getAdminOrders(),
@@ -109,6 +122,7 @@ export default function AdminDashboard() {
     if (!allowed) return null;
 
     const badges = {
+        customers: waiting,
         pricing: pendingPrices,
         orders: orders.filter((o) => TO_FULFIL.has(o.status)).length,
         quotes: quotes.filter((q) => q.status === "pending").length,
@@ -118,6 +132,8 @@ export default function AdminDashboard() {
     return (
         <AdminShell section={section} onSection={(s) => go(s)} badges={badges} loadedAt={loadedAt} refreshing={refreshing} onRefresh={load}>
             {section === "overview" && <Overview orders={orders} quotes={quotes} products={products} go={go} />}
+            {/* Not keyed on the filter: switching views must keep the search text. */}
+            {section === "customers" && <CustomersSection initialFilter={filter} />}
             {section === "orders" && (
                 <OrdersSection
                     key={filter}
