@@ -120,7 +120,7 @@ export const PAGES = {
     },
     "/printables": {
         title: "3D Printed Products & Decor to Buy in India | ProtoDesign",
-        description: "3D printed pieces, made to order at our workshop in Indore and shipped across India.",
+        description: "3D printed decor, gifts, organisers and fidget toys, made to order in PLA or PETG at our Indore workshop. GST included, shipped across India.",
         h1: "3D printables",
         intro: "3D printed pieces, made to order at our workshop in Indore.",
         crumbs: [{ name: "Shop", path: "/shop" }, { name: "3D printables", path: "/printables" }],
@@ -136,7 +136,7 @@ export const PAGES = {
     },
     "/resins": {
         title: "3D Printer Resin Online in India | ProtoDesign",
-        description: "Buy photopolymer resin for SLA and DLP 3D printers online, delivered across India.",
+        description: "Buy photopolymer resin for SLA, DLP and LCD resin 3D printers online in India. GST included, dispatched from Indore in 2–3 business days.",
         h1: "3D printer resin",
         intro: "Photopolymer resins for SLA and DLP printers.",
         crumbs: [{ name: "Shop", path: "/shop" }, { name: "Resin", path: "/resins" }],
@@ -144,7 +144,7 @@ export const PAGES = {
     },
     "/accessories": {
         title: "3D Printer Accessories Online in India | ProtoDesign",
-        description: "3D printer tools, upgrades and accessories, delivered across India.",
+        description: "3D printer tools, upgrades and accessories, GST included and delivered across India. Orders with a printer accessory paid online ship free.",
         h1: "3D printer accessories",
         intro: "Tools and upgrades for your printer.",
         crumbs: [{ name: "Shop", path: "/shop" }, { name: "Accessories", path: "/accessories" }],
@@ -165,9 +165,9 @@ export const PAGES = {
     },
     "/shipping-policy": { title: "Shipping Policy | ProtoDesign", description: "Dispatch in 2–3 business days; delivery in 3–5 working days to metro cities and 5–7 to the rest of India." },
     "/return-policy": { title: "Return Policy | ProtoDesign", description: "Returns within 7 days of delivery for items that arrive defective, damaged or not as described." },
-    "/refund-policy": { title: "Refund Policy | ProtoDesign", description: "How refunds work at ProtoDesign." },
-    "/privacy-policy": { title: "Privacy Policy | ProtoDesign", description: "How ProtoDesign collects and uses your data." },
-    "/terms-and-conditions": { title: "Terms and Conditions | ProtoDesign", description: "Terms for using protodesignstudio.com." },
+    "/refund-policy": { title: "Refund Policy | ProtoDesign", description: "Cancel within 7 days of ordering, before dispatch. Damaged, defective or wrong items reported within 7 days of delivery are replaced or refunded." },
+    "/privacy-policy": { title: "Privacy Policy | ProtoDesign", description: "What ProtoDesign collects to fulfil orders and answer enquiries, and the usage data kept only if you allow analytics. Run by Zon Robotics and AI Pvt. Ltd." },
+    "/terms-and-conditions": { title: "Terms and Conditions | ProtoDesign", description: "Terms for buying from ProtoDesign, a brand of Zon Robotics and AI Pvt. Ltd., Indore: GST-inclusive prices, no fee on UPI, and card and net banking fees." },
 
     // Private or transactional: kept out of search results.
     "/auth": { title: "Sign in | ProtoDesign", description: "Sign in to ProtoDesign.", noindex: true },
