@@ -53,6 +53,8 @@ TelegramWebhookSecret=
 TelegramAdminChatIds=
 SearchConsoleSiteUrl=
 AdsFeedSecret=
+PriceSyncAutoApply=false
+FirecrawlApiKey=
 PARAMS
 )
 export PARAMETER_OVERRIDES

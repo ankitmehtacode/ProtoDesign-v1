@@ -18,6 +18,7 @@ const { handler } = await import('../app.ts');
 const { runPriceSync } = await import('../src/services/price.sync.js');
 const { cancelOrder } = await import('../src/services/order.service.js');
 const { default: db, pgp } = await import('../src/config/database.js');
+const { WOO_FIELDS } = await import('../src/services/pricing/sources.js');
 
 const realConsole = { log: console.log, warn: console.warn, error: console.error };
 for (const level of ['log', 'warn', 'error']) console[level] = () => {};
@@ -40,7 +41,7 @@ const woo = (slug, rupees, inStock) => ({ status: 200, body: [{ slug, name: 'A1 
 const ROBO = 'https://robocraze.com/products/a1-mini';
 const WOL = 'https://wol3d.com/product/a1-mini/';
 const ROBO_FEED = 'https://robocraze.com/products/a1-mini.js';
-const WOL_FEED = 'https://wol3d.com/wp-json/wc/store/v1/products?slug=a1-mini&per_page=100';
+const WOL_FEED = 'https://wol3d.com/wp-json/wc/store/v1/products?slug=a1-mini&per_page=100&' + WOO_FIELDS;
 
 beforeEach(async () => {
     await db.none('TRUNCATE products, users CASCADE');
@@ -374,7 +375,7 @@ describe("runPriceSync: 'follow' rules (printers resold from WOL3D)", () => {
             await attach(id, 'wol3d', `https://wol3d.com/product/p${i}/`);
             ids.push(id);
         }
-        const feed = 'https://wol3d.com/wp-json/wc/store/v1/products?slug=p0,p1,p2&per_page=100';
+        const feed = 'https://wol3d.com/wp-json/wc/store/v1/products?slug=p0,p1,p2&per_page=100&' + WOO_FIELDS;
         market[feed] = { status: 200, body: [0, 1, 2].map((i) => wooSale(`p${i}`, 1100, true).body[0]) };
         await live();
         assert.deepEqual(fetched.filter((u) => u.startsWith('https://wol3d.com/')), [feed]);

@@ -226,6 +226,13 @@ Parameters:
     Type: String
     Default: 'false'
     AllowedValues: ['true', 'false']
+  # Firecrawl API key (firecrawl.dev). Seller pages whose firewall refuses AWS
+  # addresses (WOL3D) are retried through it (backend/src/services/pricing/relay.js).
+  # Empty turns the relay off: those sellers then fail to read and their printers hold.
+  FirecrawlApiKey:
+    Type: String
+    NoEcho: true
+    Default: ''
   # Vercel deploy hook (Project → Settings → Git → Deploy Hooks). The sync
   # calls it after adding products so their pages are prerendered for search.
   # Empty skips the rebuild; new products then rely on client-side rendering.
@@ -397,6 +404,7 @@ Resources:
           TELEGRAM_ADMIN_CHAT_IDS: !Ref TelegramAdminChatIds
           VERCEL_DEPLOY_HOOK_URL: !Ref VercelDeployHookUrl
           PRICE_SYNC_AUTO_APPLY: !Ref PriceSyncAutoApply
+          FIRECRAWL_API_KEY: !Ref FirecrawlApiKey
           BANK_TRANSFER_DETAILS: !Ref BankTransferDetails
           GSC_SITE_URL: !Ref SearchConsoleSiteUrl
           GSC_KEY_PARAMETER: !Ref SearchConsoleKeyParameter
@@ -486,6 +494,7 @@ Resources:
           NODE_ENV: production
           DATABASE_URL: !Ref DatabaseUrl
           PRICE_SYNC_AUTO_APPLY: !Ref PriceSyncAutoApply
+          FIRECRAWL_API_KEY: !Ref FirecrawlApiKey
           VERCEL_DEPLOY_HOOK_URL: !Ref VercelDeployHookUrl
           FRONTEND_URL: !Ref FrontendUrl
           TELEGRAM_BOT_TOKEN: !Ref TelegramBotToken

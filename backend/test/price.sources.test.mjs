@@ -6,7 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ListingError, fetchOffer, fetchWooBatch, parseJsonLd, parseListingUrl, parseShopify, parseWoo, SOURCES, WOO_BATCH_SIZE } from '../src/services/pricing/sources.js';
+import { ListingError, fetchOffer, fetchWooBatch, parseJsonLd, parseListingUrl, parseShopify, parseWoo, SOURCES, WOO_BATCH_SIZE, WOO_FIELDS } from '../src/services/pricing/sources.js';
 
 describe('parseListingUrl', () => {
     it('accepts product pages on trusted hosts and normalises them', () => {
@@ -113,7 +113,7 @@ describe('fetchOffer', () => {
         const f = reply(200, [{ slug: 's', name: 'S', type: 'simple', is_in_stock: true, is_purchasable: true,
             prices: { price: '1000', currency_code: 'INR', currency_minor_unit: 0 } }]);
         await fetchOffer({ source_key: 'wol3d', url: 'https://wol3d.com/product/s/' }, f);
-        assert.equal(reply.last.url, 'https://wol3d.com/wp-json/wc/store/v1/products?slug=s');
+        assert.equal(reply.last.url, `https://wol3d.com/wp-json/wc/store/v1/products?slug=s&${WOO_FIELDS}`);
     });
 
     it('turns redirects, bot walls and non-JSON into readable errors', async () => {
@@ -141,7 +141,7 @@ describe('fetchWooBatch', () => {
         const urls = [];
         const fetchImpl = async (url) => { urls.push(String(url)); return new Response(JSON.stringify([product('a', 100), product('b', 200, false)])); };
         const res = await fetchWooBatch('wol3d', [listing('1', 'a'), listing('2', 'b'), listing('3', 'gone')], fetchImpl);
-        assert.deepEqual(urls, ['https://wol3d.com/wp-json/wc/store/v1/products?slug=a,b,gone&per_page=100']);
+        assert.deepEqual(urls, [`https://wol3d.com/wp-json/wc/store/v1/products?slug=a,b,gone&per_page=100&${WOO_FIELDS}`]);
         assert.deepEqual([res.get('1').price, res.get('2').inStock, res.get('3').ok], [100, false, false]);
         assert.match(res.get('3').error, /not found/);
     });
@@ -161,6 +161,81 @@ describe('fetchWooBatch', () => {
         assert.deepEqual([...res.values()].map((r) => r.ok), [false, false]);
         assert.match(res.get('1').error, /403/);
     });
+});
+
+describe('relay for sellers that block our server (WOL3D)', () => {
+    const URL_A = `https://wol3d.com/wp-json/wc/store/v1/products?slug=a&per_page=100&${WOO_FIELDS}`;
+    const product = { slug: 'a', name: 'A', type: 'simple', is_in_stock: true, is_purchasable: true,
+        prices: { price: '53999', regular_price: '53999', currency_code: 'INR', currency_minor_unit: 0 } };
+    const listing = [{ id: '1', url: 'https://wol3d.com/product/a/' }];
+    // Direct request -> 403; relay request -> `relay(body)`.
+    const net = (relay) => {
+        const calls = [];
+        const f = async (url, init) => {
+            calls.push({ url: String(url), init });
+            if (String(url).startsWith('https://api.firecrawl.dev/')) return relay(JSON.parse(init.body));
+            return new Response('blocked', { status: 403 });
+        };
+        f.calls = calls;
+        return f;
+    };
+    const ok = (body, meta = {}) => () => new Response(JSON.stringify({ success: true, data: { rawHtml: JSON.stringify(body), metadata: { statusCode: 200, url: URL_A, ...meta } } }));
+    const withKey = async (key, fn) => {
+        const before = process.env.FIRECRAWL_API_KEY;
+        if (key === undefined) delete process.env.FIRECRAWL_API_KEY; else process.env.FIRECRAWL_API_KEY = key;
+        try { return await fn(); } finally { if (before === undefined) delete process.env.FIRECRAWL_API_KEY; else process.env.FIRECRAWL_API_KEY = before; }
+    };
+
+    it('goes direct first, and on a 403 reads the same URL fresh through the relay', () => withKey('fc-test', async () => {
+        const f = net(ok([product]));
+        const res = await fetchWooBatch('wol3d', listing, f);
+        assert.deepEqual([res.get('1').ok, res.get('1').price, res.get('1').inStock], [true, 53999, true]);
+        assert.equal(f.calls[0].url, URL_A);
+        const sent = JSON.parse(f.calls[1].init.body);
+        assert.equal(sent.url, URL_A);
+        assert.equal(sent.maxAge, 0, 'a cached copy would follow an old price');
+        assert.equal(sent.storeInCache, false);
+        assert.equal(f.calls[1].init.headers.authorization, 'Bearer fc-test');
+        assert.equal(f.calls.length, 2);
+    }));
+
+    it('never relays when the direct read works, or for a seller not marked relay', () => withKey('fc-test', async () => {
+        const direct = async (url) => { assert.ok(!String(url).includes('firecrawl')); return new Response(JSON.stringify([product])); };
+        assert.equal((await fetchWooBatch('wol3d', listing, direct)).get('1').ok, true);
+        const f = net(ok({}));
+        await assert.rejects(fetchOffer({ source_key: 'robocraze', url: 'https://robocraze.com/products/x' }, f), /Blocked/);
+        assert.equal(f.calls.length, 1);
+    }));
+
+    it('says the relay is off when no key is set, without calling it', () => withKey(undefined, async () => {
+        const f = net(ok([product]));
+        const res = await fetchWooBatch('wol3d', listing, f);
+        assert.match(res.get('1').error, /Blocked by the site \(HTTP 403\); relay not configured/);
+        assert.equal(f.calls.length, 1);
+    }));
+
+    it('reports relay and seller failures, and never follows a redirect off the page', () => withKey('fc-test', async () => {
+        const err = async (relay) => (await fetchWooBatch('wol3d', listing, net(relay))).get('1').error;
+        assert.match(await err(() => new Response(JSON.stringify({ success: false, error: 'Insufficient credits' }), { status: 402 })), /Relay failed: Insufficient credits/);
+        assert.match(await err(ok([product], { statusCode: 403 })), /the site answered HTTP 403/);
+        assert.match(await err(ok([product], { statusCode: 404 })), /no longer exists/);
+        assert.match(await err(ok([product], { url: 'https://evil.example/x' })), /moved/);
+        assert.match(await err(() => new Response(JSON.stringify({ success: true, data: { rawHtml: '<html>', metadata: { statusCode: 200, url: URL_A } } }))), /did not return JSON/);
+        assert.match(await err(() => { throw new TypeError('fetch failed'); }), /relay unreachable/);
+    }));
+
+    it('accepts the document when a browser rendered it inside <pre>, escaped', () => withKey('fc-test', async () => {
+        const escaped = JSON.stringify([{ ...product, name: 'A & B <Combo>' }]).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const wrapped = `<html><head></head><body><pre style="word-wrap: break-word;">${escaped}</pre></body></html>`;
+        const relay = () => new Response(JSON.stringify({ success: true, data: { rawHtml: wrapped, metadata: { statusCode: 200, url: URL_A } } }));
+        const res = (await fetchWooBatch('wol3d', listing, net(relay))).get('1');
+        assert.deepEqual([res.ok, res.price, res.title], [true, 53999, 'A & B <Combo>']);
+    }));
+
+    it('refuses a relay reply that does not say which page it read', () => withKey('fc-test', async () => {
+        const relay = () => new Response(JSON.stringify({ success: true, data: { rawHtml: JSON.stringify([product]), metadata: { statusCode: 200 } } }));
+        assert.match((await fetchWooBatch('wol3d', listing, net(relay))).get('1').error, /moved/);
+    }));
 });
 
 describe('parseJsonLd (3Idea)', () => {
