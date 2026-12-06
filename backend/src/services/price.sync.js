@@ -229,7 +229,7 @@ async function followCompareAt(productId, regularPrice, target) {
 async function evaluateProduct(productId, { autoApply, now }) {
     const product = await db.oneOrNone(
         `SELECT p.id, p.name, p.slug, p.price, p.stock, r.mode, r.offset_pct, r.min_price, r.max_price,
-                r.scarcity_uplift_pct, r.last_ref_price, r.pending_target, r.pending_since
+                r.scarcity_uplift_pct, r.offer, r.last_ref_price, r.pending_target, r.pending_since
            FROM products p JOIN price_rules r ON r.product_id = p.id
           WHERE p.id = $1 AND NOT COALESCE(p.is_archived, false)`, [productId]);
     if (!product || product.mode === 'off') return { action: 'skip' };
@@ -244,7 +244,7 @@ async function evaluateProduct(productId, { autoApply, now }) {
     }));
     const rule = {
         mode: product.mode, offsetPct: num(product.offset_pct), minPrice: num(product.min_price), maxPrice: num(product.max_price),
-        scarcityUpliftPct: num(product.scarcity_uplift_pct), lastRefPrice: num(product.last_ref_price),
+        scarcityUpliftPct: num(product.scarcity_uplift_pct), offer: product.offer === true, lastRefPrice: num(product.last_ref_price),
     };
     const current = num(product.price);
     const d = decide({

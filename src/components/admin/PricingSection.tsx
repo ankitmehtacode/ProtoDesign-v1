@@ -28,7 +28,7 @@ interface Preview {
     action: "noop" | "apply" | "review" | "hold" | "wait" | "out_of_stock"; target: number | null; reason: string; flags: string[];
     reference: { source: string; url: string; price: number } | null;
 }
-interface Rule { mode: "follow" | "auto" | "review" | "off"; offset_pct: number; min_price: number | null; max_price: number | null; scarcity_uplift_pct: number }
+interface Rule { mode: "follow" | "auto" | "review" | "off"; offset_pct: number; min_price: number | null; max_price: number | null; scarcity_uplift_pct: number; offer?: boolean }
 interface Row {
     id: string; name: string; slug: string; price: number; compare_at_price: number | null; stock: number;
     rule: Rule | null; listings: Listing[]; preview: Preview | null;
@@ -59,6 +59,9 @@ const REASONS: Record<string, string> = {
     clamped_to_max: "held at the MRP",
     only_we_have_stock: "only we have it in stock",
     scarcity_uplift: "scarcity uplift",
+    offer_markup: "offer printer: the seller's offer price plus our margin",
+    offer_over: "offer printer, but the sellers' prices have caught up, so no margin is added",
+    offer_tier_gap: "offer price is between 60,000 and 70,000: no markup rule, so none added",
     matches_supplier: "same as the seller",
     supplier_rise: "the seller's price went up",
     supplier_out_of_stock: "the seller is out of stock, so it shows out of stock here",
@@ -265,7 +268,7 @@ function PrinterDetail({ p, data, onChanged }: { p: Row; data: Overview; onChang
     const [rule, setRule] = useState({
         mode: p.rule?.mode ?? "review", offset_pct: String(p.rule?.offset_pct ?? 0),
         min_price: p.rule?.min_price != null ? String(p.rule.min_price) : "", max_price: p.rule?.max_price != null ? String(p.rule.max_price) : "",
-        scarcity_uplift_pct: String(p.rule?.scarcity_uplift_pct ?? 0),
+        scarcity_uplift_pct: String(p.rule?.scarcity_uplift_pct ?? 0), offer: p.rule?.offer === true,
     });
 
     const addLink = async () => {
@@ -281,7 +284,7 @@ function PrinterDetail({ p, data, onChanged }: { p: Row; data: Overview; onChang
     const saveRule = () => act("Rule saved", () => apiService.request(`/pricing/rules/${p.id}`, {
         method: "PUT",
         body: JSON.stringify({
-            mode: rule.mode, offset_pct: Number(rule.offset_pct || 0), scarcity_uplift_pct: Number(rule.scarcity_uplift_pct || 0),
+            mode: rule.mode, ...(rule.mode === "follow" ? { offer: rule.offer } : {}), offset_pct: Number(rule.offset_pct || 0), scarcity_uplift_pct: Number(rule.scarcity_uplift_pct || 0),
             min_price: rule.min_price === "" ? null : Number(rule.min_price), max_price: rule.max_price === "" ? null : Number(rule.max_price),
         }),
     }), onChanged);
@@ -346,6 +349,15 @@ function PrinterDetail({ p, data, onChanged }: { p: Row; data: Overview; onChang
                     <Field label="Never above, ₹ (MRP)" value={rule.max_price} onChange={(v) => setRule({ ...rule, max_price: v })} />
                     <Field label="If only we have stock, raise by %" value={rule.scarcity_uplift_pct} onChange={(v) => setRule({ ...rule, scarcity_uplift_pct: v })} />
                 </div>
+                {rule.mode === "follow" && (
+                    <label className="flex items-start gap-2 text-sm">
+                        <input type="checkbox" className="mt-1" checked={rule.offer} onChange={(e) => setRule({ ...rule, offer: e.target.checked })} />
+                        <span>
+                            On offer at the seller: add ₹3,000 (seller price under ₹60,000) or ₹5,500 (over ₹70,000) on top of the cheapest seller,
+                            never above the regular price the sellers show.
+                        </span>
+                    </label>
+                )}
                 <p className="text-xs text-muted-foreground">
                     Auto applies a change only after two matching checks and never moves more than 10% at once. The uplift needs an MRP.
                 </p>

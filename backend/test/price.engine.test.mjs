@@ -4,7 +4,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, MAX_AGE_MS, FOLLOW_MAX_AGE_MS } from '../src/services/pricing/engine.js';
+import { decide, offerMarkup, MAX_AGE_MS, FOLLOW_MAX_AGE_MS } from '../src/services/pricing/engine.js';
 
 const now = new Date('2026-12-01T10:00:00Z');
 const ago = (ms) => new Date(now.getTime() - ms);
@@ -196,4 +196,63 @@ describe("'follow' mode: resell at the supplier's price, only while they have it
         assert.equal(follow({ current: 50999, offers: [a, b] }).wasPrice, null);
     });
 
+});
+
+describe('offer printers (follow + offer)', () => {
+    const f = (o = {}) => rule({ mode: 'follow', offer: true, ...o });
+    const go = (offers, r = f(), current = 20000) => decide({ current, ourStock: 3, rule: r, offers, pending: null, now });
+    const W = (price, o = {}) => offer(price, { source: 'WOL3D', ...o });
+
+    it('has the owner tiers and no rule between 60,000 and 70,000', () => {
+        assert.equal(offerMarkup(38999), 3000);
+        assert.equal(offerMarkup(59999), 3000);
+        assert.equal(offerMarkup(60000), null);
+        assert.equal(offerMarkup(70000), null);
+        assert.equal(offerMarkup(70001), 5500);
+        assert.equal(offerMarkup(297505), 5500);
+    });
+
+    it('adds 3,000 to the offer price under 60,000, below the other sellers', () => {
+        const d = go([W(38999), offer(38999, { source: '3Idea' }), offer(46989, { source: 'Robocraze' }), offer(46999, { source: 'Ideal3D' })]);
+        assert.equal(d.target, 41999);
+        assert.deepEqual(d.flags, ['offer_markup']);
+        assert.equal(d.reference.price, 38999);
+    });
+
+    it('adds 5,500 over 70,000', () => {
+        const d = go([W(101490, { regularPrice: 133000 })], f(), 101490);
+        assert.equal(d.target, 106990);
+    });
+
+    it('never goes above the regular price a seller shows', () => {
+        const d = go([W(34399, { regularPrice: 36000 })], f(), 34399);
+        assert.equal(d.target, 36000);
+    });
+
+    it('adds nothing when no seller shows a higher price, so an ended offer sheds the markup', () => {
+        const d = go([W(42999)], f(), 37399);
+        assert.equal(d.target, 42999);
+        assert.deepEqual(d.flags, ['offer_over']);
+        assert.equal(d.action, 'apply'); // a rise applies at once
+    });
+
+    it('adds nothing in the 60,000 to 70,000 gap, and says so', () => {
+        const d = go([W(65000), offer(70000, { source: 'Ideal3D' })], f(), 65000);
+        assert.equal(d.target, 65000);
+        assert.deepEqual(d.flags, ['offer_tier_gap']);
+    });
+
+    it('leaves a printer without the offer flag at the cheapest seller, whatever the others show', () => {
+        const d = go([W(38999), offer(46999, { source: 'Ideal3D' })], f({ offer: false }), 38999);
+        assert.equal(d.target, 38999);
+        assert.deepEqual(d.flags, []);
+    });
+
+    it('still honours the MRP ceiling and the sold-out rule', () => {
+        const capped = go([W(38999), offer(46999, { source: 'Ideal3D' })], f({ maxPrice: 40000 }));
+        assert.equal(capped.target, 40000);
+        assert.ok(capped.flags.includes('clamped_to_max'));
+        const out = go([W(38999, { inStock: false })]);
+        assert.equal(out.action, 'out_of_stock');
+    });
 });
