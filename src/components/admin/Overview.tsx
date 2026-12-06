@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AlertTriangle, ArrowRight, FileText, IndianRupee, PackageCheck, ShoppingBag, Users, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowRight, FileText, IndianRupee, PackageCheck, ShoppingBag, UserPlus, Users, XCircle } from "lucide-react";
 import { formatINR } from "@/lib/currency";
 import {
     AdminOrder, AdminProduct, AdminQuote, AdminSection, ORDER_STATUSES, TONE_DOT, PERIODS, PeriodKey, TO_FULFIL,
     categoryRevenue, customerName, dailySeries, delta, relativeTime, shortId, statusBreakdown,
     statusMeta, stockState, summarise, topProducts,
 } from "./model";
+import { peopleTotals, type Person } from "@/lib/crm";
 import { Empty, FilterPills, Kpi, PageHeader, Panel, StatusBadge } from "./ui";
 
 const INK = "hsl(152 55% 36%)";
@@ -14,14 +15,15 @@ const INK = "hsl(152 55% 36%)";
 const compactINR = (n: number) =>
     n >= 1e7 ? `₹${(n / 1e7).toFixed(1)}Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)}L` : n >= 1e3 ? `₹${(n / 1e3).toFixed(0)}k` : `₹${Math.round(n)}`;
 
-export function Overview({ orders, quotes, products, go }: {
-    orders: AdminOrder[]; quotes: AdminQuote[]; products: AdminProduct[];
+export function Overview({ orders, quotes, products, people, peopleFailed, go }: {
+    orders: AdminOrder[]; quotes: AdminQuote[]; products: AdminProduct[]; people: Person[] | undefined; peopleFailed: boolean;
     go: (section: AdminSection, filter?: string) => void;
 }) {
     const [period, setPeriod] = useState<PeriodKey>("30d");
     const days = PERIODS.find((p) => p.key === period)!.days;
 
     const { current: now, previous: before } = useMemo(() => summarise(orders, quotes, days), [orders, quotes, days]);
+    const totals = useMemo(() => (people ? peopleTotals(people) : null), [people]);
     const series = useMemo(() => dailySeries(orders, days), [orders, days]);
     const statuses = useMemo(() => statusBreakdown(orders, days), [orders, days]);
     const best = useMemo(() => topProducts(orders, days), [orders, days]);
@@ -48,13 +50,15 @@ export function Overview({ orders, quotes, products, go }: {
                 actions={<FilterPills<PeriodKey> value={period} onChange={setPeriod} options={PERIODS.map((p) => ({ value: p.key, label: p.label }))} />}
             />
 
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
                 <Kpi label="Revenue" value={formatINR(now.revenue)} change={delta(now.revenue, before.revenue)} hint="vs previous" icon={<IndianRupee className="h-4 w-4" />} />
                 <Kpi label="Orders" value={String(now.orders)} change={delta(now.orders, before.orders)} hint="confirmed" icon={<ShoppingBag className="h-4 w-4" />} />
                 <Kpi label="Avg. order value" value={formatINR(now.aov)} change={delta(now.aov, before.aov)} />
-                <Kpi label="Customers" value={String(now.customers)} change={delta(now.customers, before.customers)} hint="who paid" icon={<Users className="h-4 w-4" />} />
+                <Kpi label="Buyers" value={String(now.customers)} change={delta(now.customers, before.customers)} hint="paid in this period" icon={<Users className="h-4 w-4" />} />
                 <Kpi label="Quote requests" value={String(now.quotes)} change={delta(now.quotes, before.quotes)} hint={`${Math.round(now.quoteWinRate * 100)}% won`} icon={<FileText className="h-4 w-4" />} />
                 <Kpi label="Cancellations" value={String(now.cancelled)} change={delta(now.cancelled, before.cancelled)} hint={now.placed ? `${Math.round((now.cancelled / now.placed) * 100)}% of placed` : undefined} invert />
+                <Kpi label="Accounts" value={totals ? String(totals.accounts) : peopleFailed ? "Unavailable" : "–"} change={null} hint={totals ? "signed up, all time" : undefined} icon={<UserPlus className="h-4 w-4" />} />
+                <Kpi label="Customers (all time)" value={totals ? String(totals.customers) : peopleFailed ? "Unavailable" : "–"} change={null} hint={totals ? `paid · ${totals.everyone} people known` : undefined} icon={<Users className="h-4 w-4" />} />
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
