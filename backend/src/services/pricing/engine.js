@@ -120,8 +120,9 @@ export const FOLLOW_MAX_AGE_MS = 45 * 60 * 1000;
  *  - A DROP up to MAX_STEP_PCT needs the same target on two runs, like 'auto';
  *    a bigger drop needs it for FOLLOW_BIG_DROP_SEEN_MS (three runs). No admin:
  *    the owner chose every change to apply on its own (2026-12-03).
- *  - rule.offer adds the flat offer markup (offerMarkup) on top, capped at the
- *    regular price the sellers show, and never in other printers' prices.
+ *  - rule.offer adds the offer markup on top (an offer is always below the MRP);
+ *    a seller's price jumping 10% or more means the offer ended: no markup, and
+ *    clearOffer asks the caller to switch the flag off.
  *  - min_price / max_price still bound the target when an admin sets them.
  * The offset applies as in 'auto' (0 = the supplier's price exactly).
  */
@@ -145,6 +146,9 @@ export const OFFER_MARKUP_LOW = { below: 60_000, rupees: 3_000 };
 export const OFFER_MARKUP_MID_RUPEES = 4_250;
 export const OFFER_MARKUP_HIGH = { above: 70_000, rupees: 5_500, perTenThousand: 1_000 };
 export const OFFER_MARKUP_MAX_PCT = 8;
+// The cheapest seller's price jumping this much (or more) above the last one we read means
+// the offer is over (or the offer seller is sold out and the next one is at the regular price).
+export const OFFER_ENDED_RISE_PCT = 10;
 export const OFFER_EXTRA = [{ discount: 0.15, rupees: 1_000 }, { discount: 0.08, rupees: 500 }];
 
 /** The base markup for an offer printer at this seller price. */
@@ -186,19 +190,31 @@ export function decideFollow({ current, rule, offers, pending, now }) {
     const was = tied.every((o) => o.regularPrice > 0 && o.regularPrice === tied[0].regularPrice) ? tied[0].regularPrice : null;
 
     let target = Math.round(reference.price * (1 + rule.offsetPct / 100));
+    let clearOffer = false;
     if (rule.offer) {
-        // The markup may never lift us above the best evidence of the regular price: the
-        // highest price a seller with stock shows, or a seller's own pre-sale price. When the
-        // offer ends the sellers' prices converge, the ceiling meets the reference, and the
-        // markup disappears by itself (a price above MRP is illegal).
-        const ceiling = Math.max(was ?? 0, ...fresh.map((o) => o.regularPrice ?? 0), ...inStock.map((o) => o.price));
-        const discount = ceiling > reference.price ? (ceiling - reference.price) / ceiling : 0;
-        const marked = Math.min(target + offerMarkup(reference.price) + offerExtra(discount), ceiling);
-        if (marked > target) { target = marked; flags.push('offer_markup'); } else flags.push('offer_over');
+        // An offer price is always below the MRP, so a flagged printer needs no other evidence
+        // to take its markup. What ends it is the offer ending: the seller's price jumps back
+        // towards the regular price. Then no markup is added (it could pass the MRP, which is
+        // illegal) and the flag is cleared, visibly, for the owner to set again on the next offer.
+        const jumped = rule.lastRefPrice > 0 && reference.price >= rule.lastRefPrice * (1 + OFFER_ENDED_RISE_PCT / 100);
+        if (jumped) {
+            flags.push('offer_ended');
+            clearOffer = true;
+        } else {
+            // Evidence of the regular price tightens the result; it is not required.
+            //  - regular: a price a seller states as its own pre-sale price: the markup never passes it.
+            //  - depth: how far below the best evidence (that, or the dearest in-stock seller) we are.
+            const regular = Math.max(was ?? 0, ...fresh.map((o) => o.regularPrice ?? 0));
+            const best = Math.max(regular, ...inStock.map((o) => o.price));
+            const discount = best > reference.price ? (best - reference.price) / best : 0;
+            let marked = target + offerMarkup(reference.price) + offerExtra(discount);
+            if (regular > reference.price) marked = Math.min(marked, regular);
+            if (marked > target) { target = marked; flags.push('offer_markup'); } else flags.push('offer_over');
+        }
     }
     if (rule.minPrice > 0 && target < rule.minPrice) { target = Math.ceil(rule.minPrice); flags.push('clamped_to_min'); }
     if (rule.maxPrice > 0 && target > rule.maxPrice) { target = Math.floor(rule.maxPrice); flags.push('clamped_to_max'); }
-    const result = (action, reason) => out(action, reason, { target, reference, wasPrice: was, lastRefPrice: reference.price });
+    const result = (action, reason) => out(action, reason, { target, reference, wasPrice: was, lastRefPrice: reference.price, clearOffer });
 
     if (target === current) return result('noop', 'matches_supplier');
     const change = pct(current, target);

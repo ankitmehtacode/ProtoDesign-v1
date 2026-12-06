@@ -458,6 +458,7 @@ describe("runPriceSync: 'follow' rules (printers resold from WOL3D)", () => {
         market[WOL_FEED] = wooSale('a1-mini', 46989, true);
         await live();
         assert.equal(await priceOf(id), 46989);
+        assert.equal((await db.one('SELECT offer FROM price_rules WHERE product_id = $1', [id])).offer, false); // switched off
     });
 
     it('takes the cheapest seller with stock, and stays on sale while any seller has it', async () => {

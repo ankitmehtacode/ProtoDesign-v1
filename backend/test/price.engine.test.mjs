@@ -235,7 +235,7 @@ describe('offer printers (follow + offer)', () => {
 
     it('adds a shallow offer only the base', () => {
         const d = go([W(40000), offer(41000, { source: 'Ideal3D' })], f(), 40000);
-        assert.equal(d.target, 41000); // only 2.4% under 41,000: no extra, and the 3,000 base is held at the ceiling
+        assert.equal(d.target, 43000); // only 2.4% under 41,000: the 3,000 base and no extra
     });
 
     it('scales over 70,000', () => {
@@ -248,11 +248,28 @@ describe('offer printers (follow + offer)', () => {
         assert.equal(d.target, 36000);
     });
 
-    it('adds nothing when no seller shows a higher price, so an ended offer sheds the markup', () => {
-        const d = go([W(42999)], f(), 37399);
+    it('needs no evidence of a regular price: an offer is below the MRP by definition', () => {
+        const d = go([W(34399)], f({ lastRefPrice: 34399 }), 34399);
+        assert.equal(d.target, 37399); // sole seller, no regular price shown: the base markup, no deep-offer extra
+        assert.deepEqual(d.flags, ['offer_markup']);
+        assert.notEqual(d.clearOffer, true);
+    });
+
+    it('treats a 10% jump in the seller price as the offer ending: no markup, flag to be cleared', () => {
+        const d = go([W(42999)], f({ lastRefPrice: 34399 }), 37399);
         assert.equal(d.target, 42999);
-        assert.deepEqual(d.flags, ['offer_over']);
+        assert.deepEqual(d.flags, ['offer_ended']);
+        assert.equal(d.clearOffer, true);
         assert.equal(d.action, 'apply'); // a rise applies at once
+        const small = go([W(36000)], f({ lastRefPrice: 34399 }), 37399); // +4.7%: still the offer
+        assert.equal(small.target, 39000);
+        assert.notEqual(small.clearOffer, true);
+    });
+
+    it('does not clear the flag when the offer printer is simply sold out', () => {
+        const d = go([W(34399, { inStock: false })], f({ lastRefPrice: 34399 }), 37399);
+        assert.equal(d.action, 'out_of_stock');
+        assert.notEqual(d.clearOffer, true);
     });
 
     it('prices the 60,000 to 70,000 band too', () => {

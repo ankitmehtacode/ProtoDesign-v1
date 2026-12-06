@@ -259,6 +259,14 @@ async function evaluateProduct(productId, { autoApply, now }) {
         await db.none(`UPDATE price_rules SET last_ref_price = $2, updated_at = NOW() WHERE product_id = $1`, [productId, d.lastRefPrice]);
     }
 
+    if (d.clearOffer) {
+        // The seller's price jumped back: the offer is over. Say so in the log and switch the markup off.
+        await db.none(`UPDATE price_rules SET offer = false, updated_at = NOW() WHERE product_id = $1`, [productId]);
+        log('price_offer_ended', { productId, name: product.name, reference: d.reference?.price, before: rule.lastRefPrice });
+        await notifyAdmin(`Offer over: ${product.name} went from ${rule.lastRefPrice} to ${d.reference?.price} at the seller, so the offer markup is switched off. `
+            + `Tick "On offer" again in Admin → Pricing for the next offer.`);
+    }
+
     // 'follow': availability and the "was" price come from the supplier too.
     const follow = rule.mode === 'follow' && autoApply;
     let pageChanged = false;
