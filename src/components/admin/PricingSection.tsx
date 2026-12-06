@@ -60,7 +60,8 @@ const REASONS: Record<string, string> = {
     only_we_have_stock: "only we have it in stock",
     scarcity_uplift: "scarcity uplift",
     offer_markup: "offer printer: the seller's offer price plus our margin",
-    offer_over: "offer printer, but the sellers' prices have caught up, so no margin is added",
+    offer_over: "offer printer, but the seller's own regular price leaves no room for a margin",
+    offer_ended: "the seller's price jumped: the offer is over, so the markup is switched off",
     matches_supplier: "same as the seller",
     supplier_rise: "the seller's price went up",
     supplier_out_of_stock: "the seller is out of stock, so it shows out of stock here",
@@ -353,7 +354,7 @@ function PrinterDetail({ p, data, onChanged }: { p: Row; data: Overview; onChang
                         <input type="checkbox" className="mt-1" checked={rule.offer} onChange={(e) => setRule({ ...rule, offer: e.target.checked })} />
                         <span>
                             On offer at the seller: add a margin to the cheapest seller (₹3,000 under ₹60,000, ₹4,250 to ₹70,000, ₹5,500 and
-                            more over ₹70,000, plus ₹500 to ₹1,000 for a deep offer), never above the regular price the sellers show.
+                            more over ₹70,000, plus ₹500 to ₹1,000 for a deep offer). It switches itself off when the seller's price jumps 10% or more (the offer is over).
                         </span>
                     </label>
                 )}

@@ -86,13 +86,16 @@ Over ₹70,000 the base never exceeds 8% of the price (rounded down to ₹100).
 On top, +₹1,000 when the offer is 15% or more below the regular price, +₹500 at
 8% or more, nothing under 8%.
 
-The markup is capped at the best evidence of the regular price: the highest
-price a seller with stock shows, or a seller's own pre-sale price. When the offer
-ends the sellers' prices converge, the cap meets the reference and the markup
-vanishes by itself (no price above MRP). `max_price` still caps it too.
+An offer price is always below the MRP, so a flagged printer needs no other
+evidence to take its markup. If a seller states its own pre-sale price the
+markup never passes it, and `max_price` still caps it. What ends the markup is
+the offer ending: when the cheapest in-stock seller's price jumps **10% or more**
+above the last one read (`OFFER_ENDED_RISE_PCT`), the markup is not added (it
+could pass the MRP, which is illegal), the `offer` flag is switched off, and an
+admin gets a Telegram message. Tick "On offer" again for the next offer. The same
+happens if the offer seller sells out and the next seller is at the regular price.
 Printers without the flag are unchanged: the cheapest in-stock seller, offset 0.
-Migration 027 flags the 11 printers on offer on 2026-12-06; remove the flag in
-the admin when a printer's offer is over for good. A paid order keeps its price.
+Migration 027 flagged the 11 printers on offer on 2026-12-06. A paid order keeps its price.
 
 Migration `024_follow_sellers.sql` links 56 printers to every trusted seller
 that sells the same model (144 links; each pair checked by name, Combo / AMS /
