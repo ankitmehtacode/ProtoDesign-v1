@@ -44,7 +44,7 @@ router.get('/overview', handle(async (req, res) => {
     const now = new Date();
     const [products, listings, pending, recent] = await Promise.all([
         db.any(`SELECT p.id, p.name, p.slug, p.price, p.compare_at_price, p.stock,
-                       r.mode, r.offset_pct, r.min_price, r.max_price, r.scarcity_uplift_pct, r.last_ref_price, r.pending_target, r.pending_since
+                       r.mode, r.offset_pct, r.min_price, r.max_price, r.scarcity_uplift_pct, r.offer, r.last_ref_price, r.pending_target, r.pending_since
                   FROM products p LEFT JOIN price_rules r ON r.product_id = p.id
                  WHERE p.category = $1 AND NOT COALESCE(p.is_archived, false) ORDER BY p.name`, [CATEGORY]),
         db.any(`SELECT l.* FROM price_listings l JOIN products p ON p.id = l.product_id WHERE p.category = $1`, [CATEGORY]),
@@ -60,7 +60,7 @@ router.get('/overview', handle(async (req, res) => {
         }));
         const rule = p.mode ? {
             mode: p.mode, offset_pct: num(p.offset_pct), min_price: num(p.min_price), max_price: num(p.max_price),
-            scarcity_uplift_pct: num(p.scarcity_uplift_pct),
+            scarcity_uplift_pct: num(p.scarcity_uplift_pct), offer: p.offer === true,
         } : null;
 
         // What the algorithm would do right now, so the admin sees the reasoning, not just a number.
@@ -69,7 +69,7 @@ router.get('/overview', handle(async (req, res) => {
             const d = decide({
                 current: num(p.price), ourStock: p.stock ?? 0, now,
                 rule: { mode: rule.mode, offsetPct: rule.offset_pct, minPrice: rule.min_price, maxPrice: rule.max_price,
-                        scarcityUpliftPct: rule.scarcity_uplift_pct, lastRefPrice: num(p.last_ref_price) },
+                        scarcityUpliftPct: rule.scarcity_uplift_pct, offer: rule.offer, lastRefPrice: num(p.last_ref_price) },
                 offers: mine.filter((l) => l.enabled && l.price).map((l) => ({
                     listingId: l.id, source: l.source, url: l.url, price: l.price, inStock: l.in_stock === true, checkedAt: l.checked_at,
                 })),
@@ -99,6 +99,8 @@ router.put('/rules/:productId', handle(async (req, res) => {
     const min = bounded(b.min_price, 'Minimum price', { min: 1, max: 99_999_999 });
     const max = bounded(b.max_price, 'Maximum price (MRP)', { min: 1, max: 99_999_999 });
     if (min !== null && max !== null && min > max) throw bad('Minimum price cannot exceed the maximum');
+    if (b.offer !== undefined && typeof b.offer !== 'boolean') throw bad('offer must be true or false');
+    if (b.offer === true && b.mode !== 'follow') throw bad('The offer markup only applies in follow mode');
     const uplift = bounded(b.scarcity_uplift_pct ?? 0, 'Scarcity uplift %', { min: 0, max: 25, allowNull: false });
     // Unattended repricing must be fenced on both sides: the MRP is legal, the minimum is margin.
     if (b.mode === 'auto' && (max === null || min === null)) throw bad('Auto mode needs both a minimum price and a maximum price (MRP)');
@@ -110,11 +112,11 @@ router.put('/rules/:productId', handle(async (req, res) => {
     // Rules changed: open proposals were computed under the old ones.
     await t.none(`UPDATE price_changes SET status = 'superseded', decided_at = NOW() WHERE product_id = $1 AND status = 'pending'`, [req.params.productId]);
     await t.none(
-        `INSERT INTO price_rules (product_id, mode, offset_pct, min_price, max_price, scarcity_uplift_pct)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO price_rules (product_id, mode, offset_pct, min_price, max_price, scarcity_uplift_pct, offer)
+         VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, false))
          ON CONFLICT (product_id) DO UPDATE SET mode = $2, offset_pct = $3, min_price = $4, max_price = $5,
-             scarcity_uplift_pct = $6, pending_target = NULL, pending_since = NULL, updated_at = NOW()`,
-        [req.params.productId, b.mode, offset, min, max, uplift]);
+             scarcity_uplift_pct = $6, offer = COALESCE($7, price_rules.offer), pending_target = NULL, pending_since = NULL, updated_at = NOW()`,
+        [req.params.productId, b.mode, offset, min, max, uplift, b.offer ?? null]);
     });
     res.json({ ok: true });
 }));

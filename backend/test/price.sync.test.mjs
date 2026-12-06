@@ -436,6 +436,30 @@ describe("runPriceSync: 'follow' rules (printers resold from WOL3D)", () => {
         assert.deepEqual(await productRow(id), { price: '30899.00', stock: 2, compare_at_price: null });
     });
 
+    it('prices an offer printer at the seller plus the offer markup, saved through the admin API', async () => {
+        const admin = await seedUser(true);
+        const id = await seedPrinter({ price: 30000, stock: 2, mode: 'review' });
+        await attach(id, 'wol3d', WOL);
+        await attach(id, 'robocraze', ROBO);
+        const bad = await call('PUT', `/api/pricing/rules/${id}`, { userId: admin, body: { mode: 'review', offer: true } });
+        assert.equal(bad.status, 400); // the markup is a follow-mode rule
+        const put = await call('PUT', `/api/pricing/rules/${id}`, { userId: admin, body: { mode: 'follow', offer: true } });
+        assert.equal(put.status, 200);
+        assert.equal((await db.one('SELECT offer FROM price_rules WHERE product_id = $1', [id])).offer, true);
+        // A caller that does not mention offer (older admin page, a script) must not clear it.
+        await call('PUT', `/api/pricing/rules/${id}`, { userId: admin, body: { mode: 'follow' } });
+        assert.equal((await db.one('SELECT offer FROM price_rules WHERE product_id = $1', [id])).offer, true);
+
+        market[WOL_FEED] = wooSale('a1-mini', 38999, true);
+        market[ROBO_FEED] = shopify(46989, true);
+        await live();
+        assert.equal(await priceOf(id), 42999); // 38,999 + 3,000 + 1,000 (17% offer), still under Robocraze
+        // The offer ends: sellers converge, and the markup goes with it.
+        market[WOL_FEED] = wooSale('a1-mini', 46989, true);
+        await live();
+        assert.equal(await priceOf(id), 46989);
+    });
+
     it('takes the cheapest seller with stock, and stays on sale while any seller has it', async () => {
         const id = await seedPrinter({ price: 30000, stock: 2, mode: 'follow' });
         await attach(id, 'wol3d', WOL);

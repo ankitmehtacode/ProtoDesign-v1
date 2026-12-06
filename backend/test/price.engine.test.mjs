@@ -4,7 +4,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, MAX_AGE_MS, FOLLOW_MAX_AGE_MS } from '../src/services/pricing/engine.js';
+import { decide, offerMarkup, offerExtra, MAX_AGE_MS, FOLLOW_MAX_AGE_MS } from '../src/services/pricing/engine.js';
 
 const now = new Date('2026-12-01T10:00:00Z');
 const ago = (ms) => new Date(now.getTime() - ms);
@@ -196,4 +196,81 @@ describe("'follow' mode: resell at the supplier's price, only while they have it
         assert.equal(follow({ current: 50999, offers: [a, b] }).wasPrice, null);
     });
 
+});
+
+describe('offer printers (follow + offer)', () => {
+    const f = (o = {}) => rule({ mode: 'follow', offer: true, ...o });
+    const go = (offers, r = f(), current = 20000) => decide({ current, ourStock: 3, rule: r, offers, pending: null, now });
+    const W = (price, o = {}) => offer(price, { source: 'WOL3D', ...o });
+
+    it('keeps the owner anchors, fills 60,000-70,000, and grows with every 10,000 above 70,000', () => {
+        assert.equal(offerMarkup(38999), 3000);
+        assert.equal(offerMarkup(59999), 3000);
+        assert.equal(offerMarkup(60000), 4250);
+        assert.equal(offerMarkup(70000), 4250);
+        assert.equal(offerMarkup(70001), 5500);
+        assert.equal(offerMarkup(79999), 5500);
+        assert.equal(offerMarkup(80000), 6400);   // 5,500 + 1,000 = 6,500, held to 8% of the price (6,400)
+        assert.equal(offerMarkup(90001), 7200);
+        assert.equal(offerMarkup(300000), 24000); // never more than 8% of the price
+        const ladder = [59999, 65000, 75000, 85000, 95000, 120000].map(offerMarkup);
+        assert.deepEqual(ladder, [...ladder].sort((x, y) => x - y)); // never falls as the price rises
+    });
+
+    it('adds 500 or 1,000 by how deep the offer is', () => {
+        assert.equal(offerExtra(0), 0);
+        assert.equal(offerExtra(0.0799), 0);
+        assert.equal(offerExtra(0.08), 500);
+        assert.equal(offerExtra(0.1499), 500);
+        assert.equal(offerExtra(0.15), 1000);
+        assert.equal(offerExtra(0.57), 1000);
+    });
+
+    it('adds the base and the deep-offer extra to the offer price, staying below the other sellers', () => {
+        const d = go([W(38999), offer(38999, { source: '3Idea' }), offer(46989, { source: 'Robocraze' }), offer(46999, { source: 'Ideal3D' })]);
+        assert.equal(d.target, 42999); // 38,999 + 3,000 + 1,000 (17% under the regular 46,999)
+        assert.deepEqual(d.flags, ['offer_markup']);
+        assert.equal(d.reference.price, 38999);
+    });
+
+    it('adds a shallow offer only the base', () => {
+        const d = go([W(40000), offer(41000, { source: 'Ideal3D' })], f(), 40000);
+        assert.equal(d.target, 41000); // only 2.4% under 41,000: no extra, and the 3,000 base is held at the ceiling
+    });
+
+    it('scales over 70,000', () => {
+        const d = go([W(101490, { regularPrice: 133000 })], f(), 101490);
+        assert.equal(d.target, 110590); // 101,490 + 8,100 (8% cap on the 8,500 ladder) + 1,000
+    });
+
+    it('never goes above the regular price a seller shows', () => {
+        const d = go([W(34399, { regularPrice: 36000 })], f(), 34399);
+        assert.equal(d.target, 36000);
+    });
+
+    it('adds nothing when no seller shows a higher price, so an ended offer sheds the markup', () => {
+        const d = go([W(42999)], f(), 37399);
+        assert.equal(d.target, 42999);
+        assert.deepEqual(d.flags, ['offer_over']);
+        assert.equal(d.action, 'apply'); // a rise applies at once
+    });
+
+    it('prices the 60,000 to 70,000 band too', () => {
+        const d = go([W(65000), offer(80000, { source: 'Ideal3D' })], f(), 65000);
+        assert.equal(d.target, 70250); // 65,000 + 4,250 + 1,000 (19% under 80,000)
+    });
+
+    it('leaves a printer without the offer flag at the cheapest seller, whatever the others show', () => {
+        const d = go([W(38999), offer(46999, { source: 'Ideal3D' })], f({ offer: false }), 38999);
+        assert.equal(d.target, 38999);
+        assert.deepEqual(d.flags, []);
+    });
+
+    it('still honours the MRP ceiling and the sold-out rule', () => {
+        const capped = go([W(38999), offer(46999, { source: 'Ideal3D' })], f({ maxPrice: 40000 }));
+        assert.equal(capped.target, 40000);
+        assert.ok(capped.flags.includes('clamped_to_max'));
+        const out = go([W(38999, { inStock: false })]);
+        assert.equal(out.action, 'out_of_stock');
+    });
 });
