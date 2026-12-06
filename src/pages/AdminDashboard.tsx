@@ -131,7 +131,7 @@ export default function AdminDashboard() {
 
     return (
         <AdminShell section={section} onSection={(s) => go(s)} badges={badges} loadedAt={loadedAt} refreshing={refreshing} onRefresh={load}>
-            {section === "overview" && <Overview orders={orders} quotes={quotes} products={products} go={go} />}
+            {section === "overview" && <Overview orders={orders} quotes={quotes} products={products} people={crm.data?.people} peopleFailed={crm.isError} go={go} />}
             {/* Not keyed on the filter: switching views must keep the search text. */}
             {section === "customers" && <CustomersSection initialFilter={filter} />}
             {section === "orders" && (

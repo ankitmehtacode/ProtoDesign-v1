@@ -1,7 +1,7 @@
 // Run: npm test (node --test, no build step).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fillReply, mailLink, searchPeople, span, viewPeople, waLink, type Person } from "./crm.ts";
+import { fillReply, mailLink, peopleTotals, searchPeople, span, viewPeople, waLink, type Person } from "./crm.ts";
 
 const person = (over: Partial<Person>): Person => ({
     id: "p:919800000000", name: null, phone: null, phones: [], emails: [], hasAccount: false, lead: null, whatsapp: null,
@@ -51,4 +51,15 @@ test("span reads as minutes, hours, then days", () => {
     assert.equal(span(5 * 3600000), "5h");
     assert.equal(span(72 * 3600000), "3d");
     assert.equal(span(-1), "0m");
+});
+
+test("peopleTotals counts accounts, paying customers and everyone once each", () => {
+    const people = [
+        person({ id: "u:1", hasAccount: true, paidOrders: 2 }),
+        person({ id: "u:2", hasAccount: true }),
+        person({ id: "p:919800000001", paidOrders: 1 }),
+        person({ id: "p:919800000002" }),
+    ];
+    assert.deepEqual(peopleTotals(people), { accounts: 2, customers: 2, everyone: 4 });
+    assert.deepEqual(peopleTotals([]), { accounts: 0, customers: 0, everyone: 0 });
 });

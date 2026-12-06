@@ -67,6 +67,15 @@ export function viewPeople(people: Person[], view: View): Person[] {
     }
 }
 
+/** All-time headline counts, so the Overview and the Customers tabs agree. */
+export function peopleTotals(people: Person[]) {
+    return {
+        accounts: people.filter((p) => p.hasAccount).length,
+        customers: people.filter((p) => p.paidOrders > 0).length,
+        everyone: people.length,
+    };
+}
+
 export function searchPeople(people: Person[], query: string): Person[] {
     const q = query.trim().toLowerCase();
     if (!q) return people;
