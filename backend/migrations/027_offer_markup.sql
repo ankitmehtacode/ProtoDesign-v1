@@ -2,7 +2,8 @@
 -- Printers on a seller's offer cannot be resold at the offer price: the seller
 -- gives resellers no vendor discount on offer products, so the offer price is
 -- our cost. price_rules.offer adds a flat margin on top of the cheapest seller
--- (engine.js offerMarkup: +3,000 under 60,000, +5,500 over 70,000), capped at
+-- (engine.js offerMarkup and offerExtra: +3,000 under 60,000, +4,250 to 70,000, +5,500 and
+-- +1,000 per further 10,000 above that (at most 8%), plus 500 or 1,000 for a deep offer), capped at
 -- the regular price the sellers show, so it disappears when the offer ends.
 -- Every other printer keeps following the cheapest in-stock seller unchanged.
 --

@@ -132,17 +132,33 @@ export const FOLLOW_BIG_DROP_SEEN_MS = 25 * 60 * 1000;
 
 // Offer printers (rule.offer): the seller's offer price is a promotion the
 // seller's own supplier funds and we cannot buy below, so we add a flat margin
-// on top of the cheapest seller, by the offer price (owner's rule, 2026-12-06):
-// under 60,000 -> +3,000; over 70,000 -> +5,500. 60,000 to 70,000 has no rule:
-// no markup, flagged 'offer_tier_gap', rather than a number nobody chose.
+// on top of the cheapest seller. The owner's two anchors (2026-12-06) are kept
+// exactly: +3,000 under 60,000 and +5,500 over 70,000. The rest is ours:
+//  - 60,000 to 70,000: +4,250, halfway between the anchors.
+//  - Over 70,000 the base grows with every further 10,000 (+1,000 a step), but
+//    never above OFFER_MARKUP_MAX_PCT of the price, so a lakh-rupee printer is
+//    not marked up out of the market (rounded down to 100).
+//  - Plus 500 or 1,000 by how deep the offer is, measured against the regular
+//    price the sellers show (offerExtra): a deep offer is the one most likely
+//    to end, and leaves the most room under the regular price.
 export const OFFER_MARKUP_LOW = { below: 60_000, rupees: 3_000 };
-export const OFFER_MARKUP_HIGH = { above: 70_000, rupees: 5_500 };
+export const OFFER_MARKUP_MID_RUPEES = 4_250;
+export const OFFER_MARKUP_HIGH = { above: 70_000, rupees: 5_500, perTenThousand: 1_000 };
+export const OFFER_MARKUP_MAX_PCT = 8;
+export const OFFER_EXTRA = [{ discount: 0.15, rupees: 1_000 }, { discount: 0.08, rupees: 500 }];
 
-/** The flat markup for an offer printer at this seller price, or null in the 60,000-70,000 gap. */
+/** The base markup for an offer printer at this seller price. */
 export function offerMarkup(price) {
     if (price < OFFER_MARKUP_LOW.below) return OFFER_MARKUP_LOW.rupees;
-    if (price > OFFER_MARKUP_HIGH.above) return OFFER_MARKUP_HIGH.rupees;
-    return null;
+    if (price <= OFFER_MARKUP_HIGH.above) return OFFER_MARKUP_MID_RUPEES;
+    const steps = Math.floor((price - OFFER_MARKUP_HIGH.above) / 10_000);
+    const base = OFFER_MARKUP_HIGH.rupees + steps * OFFER_MARKUP_HIGH.perTenThousand;
+    return Math.min(base, Math.floor((price * OFFER_MARKUP_MAX_PCT) / 100 / 100) * 100);
+}
+
+/** 500 or 1,000 more for an offer 8% or 15% (or more) below the regular price; 0 for a shallow one. */
+export function offerExtra(discount) {
+    return OFFER_EXTRA.find((t) => discount >= t.discount)?.rupees ?? 0;
 }
 
 export function decideFollow({ current, rule, offers, pending, now }) {
@@ -171,18 +187,14 @@ export function decideFollow({ current, rule, offers, pending, now }) {
 
     let target = Math.round(reference.price * (1 + rule.offsetPct / 100));
     if (rule.offer) {
-        const markup = offerMarkup(reference.price);
-        if (markup === null) {
-            flags.push('offer_tier_gap');
-        } else {
-            // The markup may never lift us above the best evidence of the regular price: the
-            // highest price a seller with stock shows, or a seller's own pre-sale price. When the
-            // offer ends the sellers' prices converge on it, the ceiling meets the reference, and
-            // the markup disappears by itself (a price above MRP is illegal).
-            const ceiling = Math.max(was ?? 0, ...fresh.map((o) => o.regularPrice ?? 0), ...inStock.map((o) => o.price));
-            const marked = Math.min(target + markup, ceiling);
-            if (marked > target) { target = marked; flags.push('offer_markup'); } else flags.push('offer_over');
-        }
+        // The markup may never lift us above the best evidence of the regular price: the
+        // highest price a seller with stock shows, or a seller's own pre-sale price. When the
+        // offer ends the sellers' prices converge, the ceiling meets the reference, and the
+        // markup disappears by itself (a price above MRP is illegal).
+        const ceiling = Math.max(was ?? 0, ...fresh.map((o) => o.regularPrice ?? 0), ...inStock.map((o) => o.price));
+        const discount = ceiling > reference.price ? (ceiling - reference.price) / ceiling : 0;
+        const marked = Math.min(target + offerMarkup(reference.price) + offerExtra(discount), ceiling);
+        if (marked > target) { target = marked; flags.push('offer_markup'); } else flags.push('offer_over');
     }
     if (rule.minPrice > 0 && target < rule.minPrice) { target = Math.ceil(rule.minPrice); flags.push('clamped_to_min'); }
     if (rule.maxPrice > 0 && target > rule.maxPrice) { target = Math.floor(rule.maxPrice); flags.push('clamped_to_max'); }

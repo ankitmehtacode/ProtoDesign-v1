@@ -453,7 +453,7 @@ describe("runPriceSync: 'follow' rules (printers resold from WOL3D)", () => {
         market[WOL_FEED] = wooSale('a1-mini', 38999, true);
         market[ROBO_FEED] = shopify(46989, true);
         await live();
-        assert.equal(await priceOf(id), 41999); // 38,999 + 3,000, still under Robocraze
+        assert.equal(await priceOf(id), 42999); // 38,999 + 3,000 + 1,000 (17% offer), still under Robocraze
         // The offer ends: sellers converge, and the markup goes with it.
         market[WOL_FEED] = wooSale('a1-mini', 46989, true);
         await live();

@@ -4,7 +4,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, offerMarkup, MAX_AGE_MS, FOLLOW_MAX_AGE_MS } from '../src/services/pricing/engine.js';
+import { decide, offerMarkup, offerExtra, MAX_AGE_MS, FOLLOW_MAX_AGE_MS } from '../src/services/pricing/engine.js';
 
 const now = new Date('2026-12-01T10:00:00Z');
 const ago = (ms) => new Date(now.getTime() - ms);
@@ -203,25 +203,44 @@ describe('offer printers (follow + offer)', () => {
     const go = (offers, r = f(), current = 20000) => decide({ current, ourStock: 3, rule: r, offers, pending: null, now });
     const W = (price, o = {}) => offer(price, { source: 'WOL3D', ...o });
 
-    it('has the owner tiers and no rule between 60,000 and 70,000', () => {
+    it('keeps the owner anchors, fills 60,000-70,000, and grows with every 10,000 above 70,000', () => {
         assert.equal(offerMarkup(38999), 3000);
         assert.equal(offerMarkup(59999), 3000);
-        assert.equal(offerMarkup(60000), null);
-        assert.equal(offerMarkup(70000), null);
+        assert.equal(offerMarkup(60000), 4250);
+        assert.equal(offerMarkup(70000), 4250);
         assert.equal(offerMarkup(70001), 5500);
-        assert.equal(offerMarkup(297505), 5500);
+        assert.equal(offerMarkup(79999), 5500);
+        assert.equal(offerMarkup(80000), 6400);   // 5,500 + 1,000 = 6,500, held to 8% of the price (6,400)
+        assert.equal(offerMarkup(90001), 7200);
+        assert.equal(offerMarkup(300000), 24000); // never more than 8% of the price
+        const ladder = [59999, 65000, 75000, 85000, 95000, 120000].map(offerMarkup);
+        assert.deepEqual(ladder, [...ladder].sort((x, y) => x - y)); // never falls as the price rises
     });
 
-    it('adds 3,000 to the offer price under 60,000, below the other sellers', () => {
+    it('adds 500 or 1,000 by how deep the offer is', () => {
+        assert.equal(offerExtra(0), 0);
+        assert.equal(offerExtra(0.0799), 0);
+        assert.equal(offerExtra(0.08), 500);
+        assert.equal(offerExtra(0.1499), 500);
+        assert.equal(offerExtra(0.15), 1000);
+        assert.equal(offerExtra(0.57), 1000);
+    });
+
+    it('adds the base and the deep-offer extra to the offer price, staying below the other sellers', () => {
         const d = go([W(38999), offer(38999, { source: '3Idea' }), offer(46989, { source: 'Robocraze' }), offer(46999, { source: 'Ideal3D' })]);
-        assert.equal(d.target, 41999);
+        assert.equal(d.target, 42999); // 38,999 + 3,000 + 1,000 (17% under the regular 46,999)
         assert.deepEqual(d.flags, ['offer_markup']);
         assert.equal(d.reference.price, 38999);
     });
 
-    it('adds 5,500 over 70,000', () => {
+    it('adds a shallow offer only the base', () => {
+        const d = go([W(40000), offer(41000, { source: 'Ideal3D' })], f(), 40000);
+        assert.equal(d.target, 41000); // only 2.4% under 41,000: no extra, and the 3,000 base is held at the ceiling
+    });
+
+    it('scales over 70,000', () => {
         const d = go([W(101490, { regularPrice: 133000 })], f(), 101490);
-        assert.equal(d.target, 106990);
+        assert.equal(d.target, 110590); // 101,490 + 8,100 (8% cap on the 8,500 ladder) + 1,000
     });
 
     it('never goes above the regular price a seller shows', () => {
@@ -236,10 +255,9 @@ describe('offer printers (follow + offer)', () => {
         assert.equal(d.action, 'apply'); // a rise applies at once
     });
 
-    it('adds nothing in the 60,000 to 70,000 gap, and says so', () => {
-        const d = go([W(65000), offer(70000, { source: 'Ideal3D' })], f(), 65000);
-        assert.equal(d.target, 65000);
-        assert.deepEqual(d.flags, ['offer_tier_gap']);
+    it('prices the 60,000 to 70,000 band too', () => {
+        const d = go([W(65000), offer(80000, { source: 'Ideal3D' })], f(), 65000);
+        assert.equal(d.target, 70250); // 65,000 + 4,250 + 1,000 (19% under 80,000)
     });
 
     it('leaves a printer without the offer flag at the cheapest seller, whatever the others show', () => {

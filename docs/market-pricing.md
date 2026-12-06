@@ -73,12 +73,21 @@ For each printer whose rule is `follow` (`decideFollow` in `engine.js`):
 A seller gives resellers no vendor discount on a product that is already on
 offer, so the offer price is our cost and following it exactly leaves no margin.
 For a printer flagged `offer` (Admin → Pricing → the rule, follow mode only) the
-target is the cheapest in-stock seller's price plus a flat markup chosen by that
-price (`offerMarkup` in `engine.js`): **+₹3,000 under ₹60,000, +₹5,500 over
-₹70,000**. ₹60,000 to ₹70,000 has no rule: no markup, flagged `offer_tier_gap`.
+target is the cheapest in-stock seller's price plus a markup (`offerMarkup` and
+`offerExtra` in `engine.js`):
+
+| Seller price | Base markup |
+|---|---|
+| under ₹60,000 | +₹3,000 (owner's rule) |
+| ₹60,000 to ₹70,000 | +₹4,250 |
+| over ₹70,000 | +₹5,500, then +₹1,000 for each further ₹10,000 |
+
+Over ₹70,000 the base never exceeds 8% of the price (rounded down to ₹100).
+On top, +₹1,000 when the offer is 15% or more below the regular price, +₹500 at
+8% or more, nothing under 8%.
 
 The markup is capped at the best evidence of the regular price: the highest
-price any fresh seller shows, or a seller's own pre-sale price. When the offer
+price a seller with stock shows, or a seller's own pre-sale price. When the offer
 ends the sellers' prices converge, the cap meets the reference and the markup
 vanishes by itself (no price above MRP). `max_price` still caps it too.
 Printers without the flag are unchanged: the cheapest in-stock seller, offset 0.

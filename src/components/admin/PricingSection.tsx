@@ -61,7 +61,6 @@ const REASONS: Record<string, string> = {
     scarcity_uplift: "scarcity uplift",
     offer_markup: "offer printer: the seller's offer price plus our margin",
     offer_over: "offer printer, but the sellers' prices have caught up, so no margin is added",
-    offer_tier_gap: "offer price is between 60,000 and 70,000: no markup rule, so none added",
     matches_supplier: "same as the seller",
     supplier_rise: "the seller's price went up",
     supplier_out_of_stock: "the seller is out of stock, so it shows out of stock here",
@@ -353,8 +352,8 @@ function PrinterDetail({ p, data, onChanged }: { p: Row; data: Overview; onChang
                     <label className="flex items-start gap-2 text-sm">
                         <input type="checkbox" className="mt-1" checked={rule.offer} onChange={(e) => setRule({ ...rule, offer: e.target.checked })} />
                         <span>
-                            On offer at the seller: add ₹3,000 (seller price under ₹60,000) or ₹5,500 (over ₹70,000) on top of the cheapest seller,
-                            never above the regular price the sellers show.
+                            On offer at the seller: add a margin to the cheapest seller (₹3,000 under ₹60,000, ₹4,250 to ₹70,000, ₹5,500 and
+                            more over ₹70,000, plus ₹500 to ₹1,000 for a deep offer), never above the regular price the sellers show.
                         </span>
                     </label>
                 )}
