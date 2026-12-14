@@ -99,6 +99,21 @@ describe('PUT /api/products/:id', () => {
         assert.equal(slug, 'widget-keep');
     });
 
+    it('replaces the draft placeholder slug on the first real rename, then keeps it', async () => {
+        const p = await seedProduct();
+        await db.none(`UPDATE products SET name = 'New Draft Product', slug = 'new-draft-product-tdng' WHERE id = $1`, [p.id]);
+
+        await put(p.id, { ...base, name: 'New Draft Product' });
+        assert.equal((await db.one('SELECT slug FROM products WHERE id = $1', [p.id])).slug, 'new-draft-product-tdng');
+
+        await put(p.id, { ...base, name: 'Doctor Doom Mask' });
+        const { slug } = await db.one('SELECT slug FROM products WHERE id = $1', [p.id]);
+        assert.match(slug, /^doctor-doom-mask-[a-z0-9]{4}$/);
+
+        await put(p.id, { ...base, name: 'Renamed Again' });
+        assert.equal((await db.one('SELECT slug FROM products WHERE id = $1', [p.id])).slug, slug);
+    });
+
     it('saves sub_category, and stores a blank one as NULL', async () => {
         const p = await seedProduct();
         await put(p.id, { ...base, sub_category: '  PLA  ' });

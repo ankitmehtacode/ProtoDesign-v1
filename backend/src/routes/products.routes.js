@@ -37,10 +37,12 @@ const upload = multer({
 
 // The random suffix avoids a uniqueness round-trip; collisions across 36^4
 // suffixes for the same name are negligible at catalogue scale.
-const generateUniqueSlug = (name) => {
-    const base = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'product';
-    return `${base}-${Math.random().toString(36).substring(2, 6)}`;
-};
+const generateSlugBase = (name) =>
+    String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'product';
+const generateUniqueSlug = (name) => `${generateSlugBase(name)}-${Math.random().toString(36).substring(2, 6)}`;
+
+// Slug the admin "New product" button mints (its draft is named 'New Draft Product').
+const DRAFT_SLUG = /^new-draft-product(-|$)/;
 
 // Helper function to parse CSV files
 const parseCSV = (buffer) => {
@@ -528,7 +530,10 @@ router.put('/:id', authMiddleware, isAdmin, async (req, res, next) => {
 
         // A slug is the product's public URL, so it is minted once and kept
         // across renames; changing it would break shared links and the sitemap.
-        const slug = existing.slug || generateUniqueSlug(name);
+        // The one exception is the admin "create draft" placeholder: it was never
+        // published under a real name, so the first real name replaces it.
+        const isDraftSlug = DRAFT_SLUG.test(existing.slug || '') && !DRAFT_SLUG.test(generateSlugBase(name));
+        const slug = (!isDraftSlug && existing.slug) || generateUniqueSlug(name);
 
         // One transaction: a failed image insert must not leave the product
         // half-updated with its old images already deleted.
