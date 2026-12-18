@@ -203,17 +203,14 @@ describe('offer printers (follow + offer)', () => {
     const go = (offers, r = f(), current = 20000) => decide({ current, ourStock: 3, rule: r, offers, pending: null, now });
     const W = (price, o = {}) => offer(price, { source: 'WOL3D', ...o });
 
-    it('keeps the owner anchors, fills 60,000-70,000, and grows with every 10,000 above 70,000', () => {
-        assert.equal(offerMarkup(38999), 3000);
-        assert.equal(offerMarkup(59999), 3000);
-        assert.equal(offerMarkup(60000), 4250);
-        assert.equal(offerMarkup(70000), 4250);
-        assert.equal(offerMarkup(70001), 5500);
-        assert.equal(offerMarkup(79999), 5500);
-        assert.equal(offerMarkup(80000), 6400);   // 5,500 + 1,000 = 6,500, held to 8% of the price (6,400)
-        assert.equal(offerMarkup(90001), 7200);
-        assert.equal(offerMarkup(300000), 24000); // never more than 8% of the price
-        const ladder = [59999, 65000, 75000, 85000, 95000, 120000].map(offerMarkup);
+    it('uses the owner tiers by the seller price, boundaries going up', () => {
+        const cases = [
+            [21499, 1500], [29999, 1500], [30000, 2500], [49999, 2500], [50000, 3000], [79999, 3000],
+            [80000, 4000], [124999, 4000], [125000, 6000], [199999, 6000], [200000, 8000], [249999, 8000],
+            [250000, 8000], [737499, 8000], // no tier given above 250,000: the top one holds
+        ];
+        for (const [price, rupees] of cases) assert.equal(offerMarkup(price), rupees, `at ${price}`);
+        const ladder = cases.map(([price]) => offerMarkup(price));
         assert.deepEqual(ladder, [...ladder].sort((x, y) => x - y)); // never falls as the price rises
     });
 
@@ -228,19 +225,19 @@ describe('offer printers (follow + offer)', () => {
 
     it('adds the base and the deep-offer extra to the offer price, staying below the other sellers', () => {
         const d = go([W(38999), offer(38999, { source: '3Idea' }), offer(46989, { source: 'Robocraze' }), offer(46999, { source: 'Ideal3D' })]);
-        assert.equal(d.target, 42999); // 38,999 + 3,000 + 1,000 (17% under the regular 46,999)
+        assert.equal(d.target, 42499); // 38,999 + 2,500 + 1,000 (17% under the regular 46,999)
         assert.deepEqual(d.flags, ['offer_markup']);
         assert.equal(d.reference.price, 38999);
     });
 
     it('adds a shallow offer only the base', () => {
         const d = go([W(40000), offer(41000, { source: 'Ideal3D' })], f(), 40000);
-        assert.equal(d.target, 43000); // only 2.4% under 41,000: the 3,000 base and no extra
+        assert.equal(d.target, 42500); // only 2.4% under 41,000: the 2,500 base and no extra
     });
 
-    it('scales over 70,000', () => {
+    it('scales over 80,000', () => {
         const d = go([W(101490, { regularPrice: 133000 })], f(), 101490);
-        assert.equal(d.target, 110590); // 101,490 + 8,100 (8% cap on the 8,500 ladder) + 1,000
+        assert.equal(d.target, 106490); // 101,490 + 4,000 + 1,000 (24% under the regular 133,000)
     });
 
     it('never goes above the regular price a seller shows', () => {
@@ -250,7 +247,7 @@ describe('offer printers (follow + offer)', () => {
 
     it('needs no evidence of a regular price: an offer is below the MRP by definition', () => {
         const d = go([W(34399)], f({ lastRefPrice: 34399 }), 34399);
-        assert.equal(d.target, 37399); // sole seller, no regular price shown: the base markup, no deep-offer extra
+        assert.equal(d.target, 36899); // sole seller, no regular price shown: the 2,500 base, no deep-offer extra
         assert.deepEqual(d.flags, ['offer_markup']);
         assert.notEqual(d.clearOffer, true);
     });
@@ -262,7 +259,7 @@ describe('offer printers (follow + offer)', () => {
         assert.equal(d.clearOffer, true);
         assert.equal(d.action, 'apply'); // a rise applies at once
         const small = go([W(36000)], f({ lastRefPrice: 34399 }), 37399); // +4.7%: still the offer
-        assert.equal(small.target, 39000);
+        assert.equal(small.target, 38500);
         assert.notEqual(small.clearOffer, true);
     });
 
@@ -272,9 +269,9 @@ describe('offer printers (follow + offer)', () => {
         assert.notEqual(d.clearOffer, true);
     });
 
-    it('prices the 60,000 to 70,000 band too', () => {
+    it('prices the 50,000 to 80,000 band too', () => {
         const d = go([W(65000), offer(80000, { source: 'Ideal3D' })], f(), 65000);
-        assert.equal(d.target, 70250); // 65,000 + 4,250 + 1,000 (19% under 80,000)
+        assert.equal(d.target, 69000); // 65,000 + 3,000 + 1,000 (19% under 80,000)
     });
 
     it('leaves a printer without the offer flag at the cheapest seller, whatever the others show', () => {
