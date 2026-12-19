@@ -78,11 +78,14 @@ target is the cheapest in-stock seller's price plus a markup (`offerMarkup` and
 
 | Seller price | Base markup |
 |---|---|
-| under ₹60,000 | +₹3,000 (owner's rule) |
-| ₹60,000 to ₹70,000 | +₹4,250 |
-| over ₹70,000 | +₹5,500, then +₹1,000 for each further ₹10,000 |
+| under ₹30,000 | +₹1,500 |
+| ₹30,000 to ₹50,000 | +₹2,500 |
+| ₹50,000 to ₹80,000 | +₹3,000 |
+| ₹80,000 to ₹1,25,000 | +₹4,000 |
+| ₹1,25,000 to ₹2,00,000 | +₹6,000 |
+| ₹2,00,000 and over | +₹8,000 (the owner gave no tier above ₹2,50,000) |
 
-Over ₹70,000 the base never exceeds 8% of the price (rounded down to ₹100).
+The tiers are the owner's (2026-12-18); each band starts at its lower figure.
 On top, +₹1,000 when the offer is 15% or more below the regular price, +₹500 at
 8% or more, nothing under 8%.
 

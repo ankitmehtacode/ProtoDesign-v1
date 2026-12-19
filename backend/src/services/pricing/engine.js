@@ -133,19 +133,20 @@ export const FOLLOW_BIG_DROP_SEEN_MS = 25 * 60 * 1000;
 
 // Offer printers (rule.offer): the seller's offer price is a promotion the
 // seller's own supplier funds and we cannot buy below, so we add a flat margin
-// on top of the cheapest seller. The owner's two anchors (2026-12-06) are kept
-// exactly: +3,000 under 60,000 and +5,500 over 70,000. The rest is ours:
-//  - 60,000 to 70,000: +4,250, halfway between the anchors.
-//  - Over 70,000 the base grows with every further 10,000 (+1,000 a step), but
-//    never above OFFER_MARKUP_MAX_PCT of the price, so a lakh-rupee printer is
-//    not marked up out of the market (rounded down to 100).
+// on top of the cheapest seller. The owner's tiers (2026-12-18), by the seller's
+// price: the margin steps up with the price and falls off as a share of it.
+//  - Over 250,000 the owner gave no tier: it stays at the top one (+8,000).
 //  - Plus 500 or 1,000 by how deep the offer is, measured against the regular
 //    price the sellers show (offerExtra): a deep offer is the one most likely
 //    to end, and leaves the most room under the regular price.
-export const OFFER_MARKUP_LOW = { below: 60_000, rupees: 3_000 };
-export const OFFER_MARKUP_MID_RUPEES = 4_250;
-export const OFFER_MARKUP_HIGH = { above: 70_000, rupees: 5_500, perTenThousand: 1_000 };
-export const OFFER_MARKUP_MAX_PCT = 8;
+export const OFFER_MARKUP_TIERS = Object.freeze([
+    { below: 30_000, rupees: 1_500 },
+    { below: 50_000, rupees: 2_500 },
+    { below: 80_000, rupees: 3_000 },
+    { below: 125_000, rupees: 4_000 },
+    { below: 200_000, rupees: 6_000 },
+]);
+export const OFFER_MARKUP_TOP_RUPEES = 8_000;
 // The cheapest seller's price jumping this much (or more) above the last one we read means
 // the offer is over (or the offer seller is sold out and the next one is at the regular price).
 export const OFFER_ENDED_RISE_PCT = 10;
@@ -153,11 +154,7 @@ export const OFFER_EXTRA = [{ discount: 0.15, rupees: 1_000 }, { discount: 0.08,
 
 /** The base markup for an offer printer at this seller price. */
 export function offerMarkup(price) {
-    if (price < OFFER_MARKUP_LOW.below) return OFFER_MARKUP_LOW.rupees;
-    if (price <= OFFER_MARKUP_HIGH.above) return OFFER_MARKUP_MID_RUPEES;
-    const steps = Math.floor((price - OFFER_MARKUP_HIGH.above) / 10_000);
-    const base = OFFER_MARKUP_HIGH.rupees + steps * OFFER_MARKUP_HIGH.perTenThousand;
-    return Math.min(base, Math.floor((price * OFFER_MARKUP_MAX_PCT) / 100 / 100) * 100);
+    return OFFER_MARKUP_TIERS.find((t) => price < t.below)?.rupees ?? OFFER_MARKUP_TOP_RUPEES;
 }
 
 /** 500 or 1,000 more for an offer 8% or 15% (or more) below the regular price; 0 for a shallow one. */
