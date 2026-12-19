@@ -9,6 +9,7 @@ import { apiService } from '@/services/api.service';
 import { useCart } from '@/hooks/use-cart';
 import { ProductCard, ProductCardSkeleton } from './ProductCard';
 import { FestivalBanner } from './FestivalBanner';
+import { NewYearOfferBanner } from './NewYearOfferBanner';
 import { Product } from './product';
 
 export interface CategoryOption {
@@ -341,6 +342,7 @@ export function ProductCatalog({ eyebrow, title, subtitle, category, categories,
                 </header>
 
                 <FestivalBanner showShopLink={category !== '3d_printer'} />
+                {category === '3d_printer' && <NewYearOfferBanner />}
 
                 {/* Stays under the fixed 80px nav so filters are one thumb-reach away while scrolling. */}
                 <div className="sticky top-[calc(5rem+var(--sale-bar-h,0px))] z-30 -mx-4 space-y-4 bg-background/85 px-4 pb-3 pt-3 backdrop-blur-md">
