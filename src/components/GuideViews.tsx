@@ -39,11 +39,19 @@ const LinkCard = ({ to, title, body }: { to: string; title: string; body: string
 
 const stockText = (p: Product) => (p.stock > 0 ? "In stock" : "Sold out");
 
-function PriceLine({ p }: { p: Product }) {
+/** A printer the collection page found below its regular price (collections.js sets offer_regular). */
+type OnOffer = Product & { offer_regular?: number; offer_save?: number };
+
+function PriceLine({ p }: { p: OnOffer }) {
     const regular = festivalRegularPrice({ id: p.id, name: p.name, price: p.price, list_price: p.list_price, stock: p.stock, festival: p.festival });
     return (
         <p className="mt-1">
             <span className="text-lg font-bold">{formatINR(Number(p.price))}</span>
+            {p.offer_regular && !p.festival && (
+                <span className="ml-2 text-sm text-muted-foreground">
+                    <s>{formatINR(p.offer_regular)}</s> save {formatINR(p.offer_save ?? 0)}
+                </span>
+            )}
             {regular && p.festival && (
                 <span className="ml-2 text-sm text-muted-foreground">
                     <s>{formatINR(regular)}</s> {p.festival.name} until {saleLastDay(p.festival.ends_at)}
@@ -149,7 +157,7 @@ export type ResolvedCollection = Collection & { items: Product[]; inStock: Produ
 /** /printers/elegoo and /printers/under-50000: the printers behind the heading, as links, then the questions answered from them. */
 export function CollectionView({ c, others }: { c: ResolvedCollection; others: ResolvedCollection[] }) {
     return (
-        <Shell eyebrow={c.kind === "brand" ? "3D printer brand" : "3D printers by budget"} title={c.h1} intro={c.intro}>
+        <Shell eyebrow={c.kind === "brand" ? "3D printer brand" : c.kind === "offer" ? "New Year offer" : "3D printers by budget"} title={c.h1} intro={c.intro}>
             <ul className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {c.items.map((p) => {
                     const image = productImageUrls(p)[0];
@@ -166,7 +174,7 @@ export function CollectionView({ c, others }: { c: ResolvedCollection; others: R
                     );
                 })}
             </ul>
-            <Faq items={c.faq} heading={`${c.kind === "brand" ? c.name : "Budget"} 3D printers in India: common questions`} />
+            <Faq items={c.faq} heading={c.kind === "offer" ? "New Year 3D printer offer: common questions" : `${c.kind === "brand" ? c.name : "Budget"} 3D printers in India: common questions`} />
             <div className="mt-12 space-y-4">
                 {others.slice(0, 8).map((o) => <LinkCard key={o.path} to={o.path} title={collectionLabel(o)} body={`${o.inStock.length} in stock from ${formatINR(o.min)}`} />)}
                 <LinkCard to="/printers" title="All 3D printers" body="Every printer we sell, with prices in rupees." />
