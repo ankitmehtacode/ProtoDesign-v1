@@ -22,6 +22,7 @@
  */
 
 import { FACTS, faqLd, isResinPrinter } from "./faq.js";
+import { NEW_YEAR_OFFER, offerRegularPrice } from "./offers.js";
 import { SITE_NAME, SITE_URL, PRINTER_CATEGORY, breadcrumbLd, itemListLd, plainText, productBrand } from "./site.js";
 
 /** Budget ceilings in rupees; a page is "under" the ceiling. */
@@ -30,6 +31,8 @@ export const BUDGET_STEPS = [30000, 50000, 100000];
 export const MIN_BRAND_IN_STOCK = 1;
 export const MIN_BRAND_LISTED = 2;
 export const MIN_BUDGET = 3;
+/** Printers (in stock) below their regular price before the New Year offer page is worth making. */
+export const MIN_OFFER = 3;
 
 export const COLLECTION_CRUMBS = [{ name: "3D printers", path: "/printers" }];
 
@@ -37,8 +40,9 @@ const inr = (/** @type {number | string} */ n) => `₹${Math.round(Number(n)).to
 
 /**
  * @typedef {{ id: string, name: string, price: number | string, stock: number, slug?: string, category?: string,
- *             sub_category?: string | null, specifications?: unknown, is_archived?: boolean }} Printer
- * @typedef {{ kind: "brand" | "budget", slug: string, path: string, name: string, h1: string, title: string,
+ *             sub_category?: string | null, specifications?: unknown, is_archived?: boolean,
+ *             offer_regular?: number, offer_save?: number }} Printer
+ * @typedef {{ kind: "brand" | "budget" | "offer", slug: string, path: string, name: string, h1: string, title: string,
  *             description: string, intro: string, items: Printer[], inStock: Printer[], min: number, max: number,
  *             faq: { q: string, a: string }[] }} Collection
  */
@@ -134,6 +138,48 @@ function budgetCopy(ceiling, inStock) {
 }
 
 /**
+ * The New Year offer: printers priced below their regular price (offers.js),
+ * biggest saving first, sold-out ones last. Each carries offer_regular and
+ * offer_save for the page's struck price. Null with too few to be a page.
+ * @param {Printer[]} printers
+ * @returns {Collection | null}
+ */
+function offerCollection(printers) {
+    const now = Date.now();
+    const on = printers.flatMap((p) => {
+        const regular = offerRegularPrice(p, now);
+        return regular ? [{ ...p, offer_regular: regular, offer_save: Math.round(regular - Number(p.price)) }] : [];
+    });
+    const bySaving = (/** @type {Printer} */ x, /** @type {Printer} */ y) => (y.offer_save ?? 0) - (x.offer_save ?? 0) || byPrice(x, y);
+    const inStock = on.filter((p) => p.stock > 0).sort(bySaving);
+    if (inStock.length < MIN_OFFER) return null;
+    const items = [...inStock, ...on.filter((p) => p.stock <= 0).sort(bySaving)];
+    const maxSave = inStock[0].offer_save ?? 0;
+    const brands = [...new Set(inStock.map((p) => plainText(productBrand(/** @type {any} */ (p)) ?? "", 40)).filter(Boolean))];
+    const withSaving = (/** @type {Printer} */ p) => `${name(p)} ${inr(p.price)} (regular ${inr(p.offer_regular ?? 0)})`;
+    const average = Math.round(inStock.reduce((s, p) => s + (p.offer_save ?? 0), 0) / inStock.length);
+    const faq = [
+        { q: "What are the New Year 3D printer offers in India?", a: `From 19 December 2026, ${inStock.length} printers in stock cost less than their regular price, by up to ${inr(maxSave)}: ${inStock.slice(0, 6).map(withSaving).join("; ")}${inStock.length > 6 ? `; and ${inStock.length - 6} more` : ""}. ${shipping}` },
+        ...brands.slice(0, 3).map((brand) => {
+            const mine = inStock.filter((p) => plainText(productBrand(/** @type {any} */ (p)) ?? "", 40) === brand);
+            return { q: `Which ${brand} 3D printers are on offer?`, a: `${mine.map(withSaving).join("; ")}.` };
+        }),
+        { q: "How much can I save on a 3D printer in the New Year offer?", a: `Up to ${inr(maxSave)}, on the ${name(inStock[0])}. The average saving across the ${inStock.length} printers in stock is ${inr(average)}.` },
+        { q: "How long does the New Year printer offer last?", a: "There is no fixed end date. Each offer price follows our suppliers' sale and holds while it runs; a printer goes back to its regular price when its supplier's offer ends. The price shown on the product page and at checkout is the price you pay." },
+        { q: "Do these prices include GST and shipping?", a: shipping },
+    ];
+    const range = `${inr(inStock.reduce((m, p) => Math.min(m, Number(p.price)), Infinity))} to ${inr(inStock.reduce((m, p) => Math.max(m, Number(p.price)), 0))}`;
+    return {
+        kind: "offer", slug: NEW_YEAR_OFFER.slug, path: `/printers/${NEW_YEAR_OFFER.slug}`, name: NEW_YEAR_OFFER.name,
+        h1: `New Year 3D printer offer in India: save up to ${inr(maxSave)}`,
+        title: fit([`New Year 3D Printer Offer India: Save up to ${inr(maxSave)} | ${SITE_NAME}`, `New Year 3D Printer Offer in India | ${SITE_NAME}`, `3D Printer Offer | ${SITE_NAME}`]),
+        description: describeWith(`${inStock.length} 3D printers below their regular price from 19 Dec 2026, save up to ${inr(maxSave)}: `, inStock.map((p) => `${name(p)} ${inr(p.price)}`), ". GST included, free shipping."),
+        intro: `From 19 December 2026, ${inStock.length} 3D printers in stock cost less than their regular price, by up to ${inr(maxSave)}: ${brands.join(", ")}. Each price here is what the printer costs today (${range}), with the regular price struck through. Offer prices follow our suppliers' sales, so a printer returns to its regular price when its offer ends. ${shipping}`,
+        items, inStock, min: Number(inStock.reduce((m, p) => Math.min(m, Number(p.price)), Infinity)), max: Number(inStock.reduce((m, p) => Math.max(m, Number(p.price)), 0)), faq,
+    };
+}
+
+/**
  * Every collection the catalogue supports right now, brands first (A to Z),
  * then budgets (smallest first).
  * @param {Printer[]} products
@@ -144,6 +190,9 @@ export function resolveCollections(products) {
     const stocked = printers.filter((p) => p.stock > 0).sort(byPrice);
     /** @type {Collection[]} */
     const out = [];
+    // First, so it leads every list of collections while the offer runs.
+    const offer = offerCollection(printers);
+    if (offer) out.push(offer);
 
     /** @type {Map<string, { names: Map<string, number>, items: Printer[] }>} */
     const brands = new Map();
@@ -184,7 +233,8 @@ export function resolveCollections(products) {
 }
 
 /** How a collection is named in a link list. */
-export const collectionLabel = (/** @type {Collection} */ c) => (c.kind === "brand" ? `${c.name} 3D printers` : `3D printers ${c.name.toLowerCase()}`);
+export const collectionLabel = (/** @type {Collection} */ c) =>
+    c.kind === "brand" ? `${c.name} 3D printers` : c.kind === "offer" ? "New Year 3D printer offer" : `3D printers ${c.name.toLowerCase()}`;
 
 /** The brand page a printer belongs to, if it has one. */
 export const brandCollectionFor = (/** @type {Collection[]} */ collections, /** @type {{ id: string }} */ p) =>
@@ -192,7 +242,7 @@ export const brandCollectionFor = (/** @type {Collection[]} */ collections, /** 
 
 /** Structured data: breadcrumbs, the printers listed, and the questions answered. */
 export const collectionLd = (/** @type {Collection} */ c) => [
-    breadcrumbLd([...COLLECTION_CRUMBS, { name: c.kind === "brand" ? c.name : c.h1, path: c.path }]),
+    breadcrumbLd([...COLLECTION_CRUMBS, { name: c.kind === "budget" ? c.h1 : c.name, path: c.path }]),
     { ...itemListLd(c.inStock), name: c.h1 },
     faqLd(c.faq, c.path),
 ];

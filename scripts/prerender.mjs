@@ -312,6 +312,15 @@ function llmsTxt(list, festival) {
         }
         return [`### ${name} (${SITE_URL}${path})`, ...items.map((p) => `- [${md(plainText(p.name, 120))}](${productUrl(p)}): ${priceText(p)}, GST included`), ""];
     }).flat();
+    // The New Year offer, from the same collection that makes /printers/new-year-offer: only printers
+    // whose price today is below their regular price, so every figure is one a customer pays.
+    const offer = collections.find((c) => c.kind === "offer");
+    const offerLines = !offer ? [] : [
+        "", "### New Year 3D printer offer (from 19 December 2026)",
+        `${offer.inStock.length} printers in stock cost less than their regular price, by up to ${inr(offer.inStock[0].offer_save)}. Full list with prices: ${SITE_URL}${offer.path}`,
+        "Offer prices follow our suppliers' sales: a printer returns to its regular price when its offer ends, and there is no fixed end date.",
+        ...offer.items.map((p) => `- [${md(plainText(p.name, 120))}](${productUrl(p)}): ${inr(p.price)} (regular ${inr(p.offer_regular)}, save ${inr(p.offer_save)}), GST included, free shipping. ${stockText(p)}.`),
+    ];
     const sales = [festival?.active, festival?.next].filter(Boolean).map((s) =>
         `- ${s.name}: ${s.percent_off === null ? s.headline : `${s.percent_off}% off every 3D printer`}, ${istDay(s.starts_at)} to ${saleLastDay(s.ends_at)} (IST).`);
     return [
@@ -341,6 +350,7 @@ function llmsTxt(list, festival) {
         `- Dispatched in 2–3 business days; delivered in 3–5 working days to metro cities and 5–7 elsewhere (${SITE_URL}/shipping-policy).`,
         `- Returns within 7 days of delivery for items that arrive defective, damaged or not as described (${SITE_URL}/return-policy).`,
         ...(sales.length ? ["", "### Festival sales", ...sales, "The printer prices below include the sale that is running."] : []),
+        ...offerLines,
         "",
         "## Frequently asked questions",
         ...FAQ.flatMap(({ q, a: ans }) => [`### ${q}`, ans, ""]),

@@ -5,6 +5,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { NEW_YEAR_OFFER } from "./offers.js";
 import { BUDGET_STEPS, brandCollectionFor, collectionLabel, collectionLd, resolveCollections } from "./collections.js";
 
 let n = 0;
@@ -171,4 +172,42 @@ describe("safety", () => {
     });
 
     it("exposes the budget ceilings it uses", () => assert.deepEqual(BUDGET_STEPS, [30000, 50000, 100000]));
+});
+
+describe("the New Year offer page", () => {
+    // Printers the campaign knows, at their regular price, then marked down.
+    const ids = Object.keys(NEW_YEAR_OFFER.regular);
+    const onSale = (i, price, o = {}) => printer(`Bambu Lab Test ${i} 3D Printer`, price, { id: ids[i], ...o });
+    const regular = (i) => NEW_YEAR_OFFER.regular[ids[i]];
+    const base = () => [onSale(0, regular(0) - 3000), onSale(1, regular(1) - 5000), onSale(2, regular(2) - 2000), printer("ELEGOO Neptune 4 Pro 3D Printer", 18999), printer("ELEGOO Mars 5 Ultra 3D Printer", 31840)];
+    const offer = (cs) => cs.find((c) => c.kind === "offer");
+
+    it("exists once enough printers are below their regular price, and comes first", () => {
+        const cs = resolveCollections(base());
+        assert.equal(offer(cs)?.path, "/printers/new-year-offer");
+        assert.equal(cs[0].kind, "offer");
+    });
+
+    it("never calls a printer on offer unless its price is below regular", () => {
+        const cs = resolveCollections([onSale(0, regular(0)), onSale(1, regular(1) + 500), onSale(2, regular(2) - 1), ...base().slice(3)]);
+        assert.equal(offer(cs), undefined, "one printer below regular is not a page");
+        const c = offer(resolveCollections([...base(), onSale(3, regular(3)), onSale(4, regular(4) + 10)]));
+        assert.deepEqual(c.items.map((p) => p.id).sort(), [ids[0], ids[1], ids[2]].sort());
+    });
+
+    it("states each saving as regular minus today's price, biggest first, sold-out last", () => {
+        const c = offer(resolveCollections([...base(), onSale(3, regular(3) - 9000, { stock: 0 })]));
+        assert.deepEqual(c.inStock.map((p) => p.offer_save), [5000, 3000, 2000]);
+        assert.equal(c.items.at(-1).id, ids[3]);
+        for (const p of c.items) assert.equal(p.offer_regular - Number(p.price), p.offer_save);
+        assert.match(c.h1, /save up to ₹5,000/);
+        assert.match(c.faq[0].a, /up to ₹5,000/);
+    });
+
+    it("promises no end date and drops out of range dates", () => {
+        const c = offer(resolveCollections(base()));
+        assert.match(c.faq.map((f) => f.a).join(" "), /no fixed end date/);
+        assert.equal(collectionLd(c).length, 3);
+        assert.match(collectionLabel(c), /New Year/);
+    });
 });
