@@ -156,8 +156,9 @@ export type ResolvedCollection = Collection & { items: Product[]; inStock: Produ
 
 /** /printers/elegoo and /printers/under-50000: the printers behind the heading, as links, then the questions answered from them. */
 export function CollectionView({ c, others }: { c: ResolvedCollection; others: ResolvedCollection[] }) {
+    if ((c as { kind: string }).kind === "offer") return <OfferView c={c} others={others} />;
     return (
-        <Shell eyebrow={c.kind === "brand" ? "3D printer brand" : c.kind === "offer" ? "New Year offer" : "3D printers by budget"} title={c.h1} intro={c.intro}>
+        <Shell eyebrow={c.kind === "brand" ? "3D printer brand" : "3D printers by budget"} title={c.h1} intro={c.intro}>
             <ul className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {c.items.map((p) => {
                     const image = productImageUrls(p)[0];
@@ -174,13 +175,136 @@ export function CollectionView({ c, others }: { c: ResolvedCollection; others: R
                     );
                 })}
             </ul>
-            <Faq items={c.faq} heading={c.kind === "offer" ? "New Year 3D printer offer: common questions" : `${c.kind === "brand" ? c.name : "Budget"} 3D printers in India: common questions`} />
+            <Faq items={c.faq} heading={`${c.kind === "brand" ? c.name : "Budget"} 3D printers in India: common questions`} />
             <div className="mt-12 space-y-4">
                 {others.slice(0, 8).map((o) => <LinkCard key={o.path} to={o.path} title={collectionLabel(o)} body={`${o.inStock.length} in stock from ${formatINR(o.min)}`} />)}
                 <LinkCard to="/printers" title="All 3D printers" body="Every printer we sell, with prices in rupees." />
                 <LinkCard to="/compare" title="Compare 3D printers" body="Printers people often choose between, side by side." />
             </div>
         </Shell>
+    );
+}
+
+// --- New Year offer --------------------------------------------------------------
+
+const brandOf = (name: string) => (/^bambu/i.test(name) ? "Bambu Lab" : name.split(" ")[0]);
+const slugOf = (brand: string) => brand.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
+function OfferCard({ p }: { p: OnOffer }) {
+    const image = productImageUrls(p)[0];
+    const sold = p.stock <= 0;
+    const save = p.offer_save ?? 0;
+    const pct = p.offer_regular ? Math.round((save / p.offer_regular) * 100) : 0;
+    return (
+        <li>
+            {/* A real link, so crawlers and visitors go from the offer to the printer. */}
+            <Link
+                to={new URL(productUrl(p)).pathname}
+                className={`group relative flex h-full flex-col overflow-hidden rounded-2xl border bg-card transition duration-300 hover:-translate-y-1 hover:border-[hsl(42_96%_56%/0.7)] hover:shadow-[0_18px_40px_-22px_hsl(42_96%_50%/0.6)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(42_96%_56%)] ${sold ? "opacity-60" : ""}`}
+            >
+                {!sold && save > 0 && (
+                    <span className="absolute left-0 top-3 z-10 rounded-r-full bg-[hsl(2_72%_42%)] py-1 pl-2.5 pr-3 text-[11px] font-bold uppercase tracking-wide text-white shadow-md sm:text-xs">
+                        {pct > 0 ? `${pct}% off` : "Offer"}
+                    </span>
+                )}
+                <div className="m-2 flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-white sm:m-3">
+                    {image && <img src={sizedImage(image, 640)} alt={p.name} width={640} height={640} loading="lazy" className="h-full w-full object-contain p-2 transition duration-500 group-hover:scale-105" />}
+                </div>
+                <div className="flex flex-1 flex-col px-3 pb-4 pt-1 sm:px-4">
+                    <h3 className="line-clamp-2 text-sm font-semibold leading-snug sm:text-base">{p.name}</h3>
+                    <div className="mt-auto pt-3">
+                        <p className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-2">
+                            <span className="font-display text-xl font-bold sm:text-2xl">{formatINR(Number(p.price))}</span>
+                            {p.offer_regular && <s className="text-xs text-muted-foreground sm:text-sm">{formatINR(p.offer_regular)}</s>}
+                        </p>
+                        {save > 0 && !sold && (
+                            <p className="mt-1.5 inline-block rounded-md bg-[hsl(42_96%_56%/0.14)] px-2 py-0.5 text-xs font-semibold text-[hsl(42_96%_62%)]">
+                                You save {formatINR(save)}
+                            </p>
+                        )}
+                        <p className={`mt-1.5 text-xs ${sold ? "text-muted-foreground" : "text-green-300"}`}>{stockText(p)}</p>
+                    </div>
+                </div>
+            </Link>
+        </li>
+    );
+}
+
+/** /printers/new-year-offer: a festive hero, then the offers grouped by brand, biggest saving first. */
+function OfferView({ c, others }: { c: ResolvedCollection; others: ResolvedCollection[] }) {
+    const items = c.items as OnOffer[];
+    const inStock = items.filter((p) => p.stock > 0);
+    const maxSave = Math.max(0, ...inStock.map((p) => p.offer_save ?? 0));
+    const from = inStock.length ? Math.min(...inStock.map((p) => Number(p.price))) : 0;
+    const brands = [...new Set(items.map((p) => brandOf(p.name)))].map((brand) => ({
+        brand,
+        id: slugOf(brand),
+        list: items.filter((p) => brandOf(p.name) === brand),
+    }));
+    const stats = [
+        { value: String(inStock.length), label: "printers on offer" },
+        { value: formatINR(maxSave), label: "biggest saving" },
+        { value: formatINR(from), label: "prices start at" },
+    ];
+    return (
+        <main className="pb-20 pt-24 md:pt-28">
+            <header className="container mx-auto max-w-6xl px-4">
+                <div className="relative overflow-hidden rounded-3xl border-4 border-[hsl(42_96%_56%)] bg-[hsl(2_72%_32%)] text-white shadow-[0_30px_80px_-40px_hsl(42_96%_40%/0.6)]">
+                    {/* Truck-art bunting, the same as the home-page banner. */}
+                    <div aria-hidden="true" className="h-3 w-full bg-[linear-gradient(135deg,hsl(42_96%_56%)_25%,transparent_25%),linear-gradient(225deg,hsl(174_62%_40%)_25%,transparent_25%),linear-gradient(135deg,hsl(40_60%_92%)_25%,transparent_25%)] bg-[length:24px_12px]" />
+                    <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[hsl(42_96%_56%/0.16)] blur-3xl" />
+                    {/* A gold seal, like a truck's number plate: the biggest saving, for wide screens. */}
+                    <div aria-hidden="true" className="absolute right-10 top-1/2 hidden h-52 w-52 -translate-y-1/2 rotate-[8deg] flex-col items-center justify-center rounded-full border-4 border-dashed border-[hsl(2_72%_32%)] bg-[hsl(42_96%_56%)] text-center text-[hsl(2_72%_20%)] shadow-[0_0_0_6px_hsl(42_96%_56%/0.35)] lg:flex">
+                        <span className="font-mono text-[11px] font-bold uppercase tracking-[0.2em]">Save up to</span>
+                        <span className="font-display text-4xl font-extrabold leading-tight">{formatINR(maxSave)}</span>
+                        <span className="font-mono text-[11px] font-bold uppercase tracking-[0.2em]">Horn OK Please</span>
+                    </div>
+                    <div className="relative px-5 py-8 md:px-12 md:py-14">
+                        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.24em] text-[hsl(42_96%_62%)] md:text-xs">Happy New Year 2027 · from 19 Dec</p>
+                        <h1 className="mt-3 max-w-3xl font-display text-3xl font-bold leading-[1.1] tracking-tight sm:text-4xl md:text-6xl">
+                            New Year 3D printer offer in India: save up to <span className="text-[hsl(42_96%_62%)]">{formatINR(maxSave)}</span>
+                        </h1>
+                        <dl className="mt-7 grid grid-cols-3 gap-2 sm:gap-4 md:max-w-2xl">
+                            {stats.map((s) => (
+                                <div key={s.label} className="rounded-xl border border-white/15 bg-black/20 px-2.5 py-3 backdrop-blur-sm sm:px-4">
+                                    <dd className="font-display text-base font-bold leading-none text-[hsl(42_96%_62%)] sm:text-2xl">{s.value}</dd>
+                                    <dt className="mt-1.5 text-[10px] uppercase leading-tight tracking-wider text-white/75 sm:text-xs">{s.label}</dt>
+                                </div>
+                            ))}
+                        </dl>
+                        <p className="mt-6 line-clamp-4 max-w-3xl text-sm leading-relaxed text-white/85 sm:line-clamp-none md:text-base">{c.intro}</p>
+                    </div>
+                </div>
+
+                <nav aria-label="Jump to a brand" className="sticky top-[72px] z-20 -mx-4 mt-6 flex gap-2 overflow-x-auto bg-background/90 px-4 py-3 backdrop-blur">
+                    {brands.map(({ brand, id, list }) => (
+                        <a key={id} href={`#${id}`} className="shrink-0 rounded-full border bg-card px-4 py-2 text-sm font-medium hover:border-[hsl(42_96%_56%)] hover:text-[hsl(42_96%_62%)]">
+                            {brand} <span className="text-muted-foreground">{list.length}</span>
+                        </a>
+                    ))}
+                </nav>
+            </header>
+
+            <div className="container mx-auto max-w-6xl px-4">
+                {brands.map(({ brand, id, list }) => (
+                    <section key={id} id={id} className="mt-8 scroll-mt-32">
+                        <h2 className="font-display text-2xl font-bold md:text-3xl">{brand}</h2>
+                        <ul className="mt-4 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
+                            {list.map((p) => <OfferCard key={p.id} p={p} />)}
+                        </ul>
+                    </section>
+                ))}
+
+                <div className="mx-auto max-w-3xl">
+                    <Faq items={c.faq} heading="New Year 3D printer offer: common questions" />
+                </div>
+                <div className="mx-auto mt-12 max-w-3xl space-y-4">
+                    {others.slice(0, 8).map((o) => <LinkCard key={o.path} to={o.path} title={collectionLabel(o)} body={`${o.inStock.length} in stock from ${formatINR(o.min)}`} />)}
+                    <LinkCard to="/printers" title="All 3D printers" body="Every printer we sell, with prices in rupees." />
+                    <LinkCard to="/compare" title="Compare 3D printers" body="Printers people often choose between, side by side." />
+                </div>
+            </div>
+        </main>
     );
 }
 
