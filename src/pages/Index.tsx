@@ -1,5 +1,6 @@
 import { MaterialsHero } from "@/components/home/MaterialsHero";
 import { FestivalDeals } from "@/components/home/FestivalDeals";
+import { NewYearOfferBanner } from "@/components/shop/NewYearOfferBanner";
 import { HeatLadder } from "@/components/home/HeatLadder";
 import { FibreUpgrade } from "@/components/home/FibreUpgrade";
 import { PrintMarquee } from "@/components/home/PrintMarquee";
@@ -20,6 +21,7 @@ const Index = () => (
     <div>
         <MaterialsHero />
         <FestivalDeals />
+        <NewYearOfferBanner refreshPins />
         <HeatLadder />
         <PrintStory />
         <PrintMarquee />
