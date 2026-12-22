@@ -1,5 +1,5 @@
 /**
- * Market-linked printer pricing. Every 15 minutes, an EventBridge-scheduled
+ * Market-linked printer pricing. On PriceSyncCadence, an EventBridge-scheduled
  * invoke of the API function (infra/template.yaml, PriceSyncSchedule)
  * dispatched in app.ts on PRICE_SYNC_EVENT_SOURCE:
  *
@@ -35,8 +35,8 @@ const STOP_WHEN_REMAINING_MS = 25_000;
 // Per page-at-a-time source per run: ~46 3Idea pages at one a second (from each
 // request's start) is ~60 s of the price-sync Lambda's 120 s.
 const MAX_LISTINGS_PER_RUN = 60;
-// Consecutive failed reads (30 minutes at one run per 15) before an admin is
-// told: before a seller's last reading expires at 45 minutes (FOLLOW_MAX_AGE_MS).
+// Consecutive failed reads before an admin is told (30 minutes at one run per 15, 12 hours
+// at one per 6 h): before a seller's last reading expires (FOLLOW_MAX_AGE_MS).
 const FAILURE_ALERT_AT = 2;
 // The site rebuild request (site.rebuild.js) may take up to 12 s; it must fit
 // in what is left of the Lambda's time, or the new prices never reach the prerendered pages.

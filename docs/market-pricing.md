@@ -9,7 +9,7 @@ Migration: `backend/migrations/021_market_pricing.sql`.
 
 ## How a price is decided
 
-Every 15 minutes (EventBridge, `PriceSyncSchedule`) the job reads the seller
+On `PriceSyncCadence` (EventBridge; four times a day since 2026-12-22, see below) the job reads the seller
 listings (WooCommerce sellers in one batched request; others one page per second
 per site, in parallel across sites, within the API Lambda's 90 s), then for each printer touched whose rule is
 `auto` or `review` applies these rules in order (`engine.js`, all unit-tested):
@@ -32,7 +32,7 @@ what the decision was based on, so an admin's manual edit always wins.
 
 ## 'follow' mode: printers resold from trusted sellers
 
-Every 15 minutes (`PriceSyncSchedule`, `rate(15 minutes)`) the job reads every
+On `PriceSyncCadence` the job reads every
 linked seller page: WOL3D (WooCommerce, one batched request), Ideal3D and
 Robocraze (Shopify feeds) and 3Idea (the schema.org product data on each page).
 For each printer whose rule is `follow` (`decideFollow` in `engine.js`):
@@ -153,3 +153,17 @@ and terms allow reading product data.
   same model. Wrong mappings are the biggest risk; the panel shows the seller's title for that reason.
 - Shopify's feed does not expose "continue selling when out of stock", so a backorderable item can read as in stock.
 - Quotes are GST-inclusive INR, the same basis as our prices.
+
+## Compute budget: why the sync runs four times a day (2026-12-22)
+
+Neon's free plan allows about 100 compute-hours a month and only sleeps the database after
+5 idle minutes, so a job every 15 minutes kept it awake ~17 h a day (4.3 CU-h/day, 94% of
+the month gone by 22 Dec). The price sync, product alerts and lead scoring now run together at
+00:30 / 06:30 / 12:30 / 18:30 UTC (`PriceSyncCadence`, `ProductAlertsCadence`,
+`LeadScoringCadence`), sharing one wake. Consequences: a seller **rise** is applied up to 6 h
+late (sales in that gap are at the old, lower price); a **drop** waits for two runs to agree
+(6-12 h); a reading counts for 7 h (`PriceSyncMaxAgeMin`, 420) so one failed read does not pull
+a printer from sale; an admin is told after two failed reads in a row (12 h).
+To go back after upgrading Neon: `PriceSyncCadence='rate(15 minutes)'`,
+`ProductAlertsCadence='rate(1 hour)'`, `LeadScoringCadence='rate(1 hour)'`,
+`PriceSyncMaxAgeMin='45'` (a parameter-only deploy).
