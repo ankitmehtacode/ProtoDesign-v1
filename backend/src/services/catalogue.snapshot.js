@@ -59,16 +59,16 @@ const isFresh = (snapshot, now) => now - Date.parse(snapshot.generatedAt) <= SNA
 /** Reads the live catalogue with the same queries the public routes use. */
 export async function buildSnapshot(db, now = new Date()) {
     const products = await db.any(
-        'SELECT * FROM products WHERE (is_archived = false OR is_archived IS NULL) ORDER BY created_at DESC');
+        'SELECT * FROM products WHERE (is_archived = false OR is_archived IS NULL) ORDER BY created_at DESC, id');
     const ids = products.map((p) => p.id);
     const images = ids.length
-        ? await db.any('SELECT * FROM product_images WHERE product_id IN ($1:csv) ORDER BY product_id, display_order ASC', [ids])
+        ? await db.any('SELECT * FROM product_images WHERE product_id IN ($1:csv) ORDER BY product_id, display_order ASC, id', [ids])
         : [];
     const reviews = ids.length
         ? await db.any(`
             SELECT r.*, COALESCE(u.full_name, 'Anonymous') as user, ${VERIFIED_PURCHASE_SQL} AS verified_purchase
             FROM reviews r LEFT JOIN users u ON r.user_id = u.id
-            WHERE r.product_id IN ($1:csv) ORDER BY r.product_id, r.created_at DESC`, [ids])
+            WHERE r.product_id IN ($1:csv) ORDER BY r.product_id, r.created_at DESC, r.id`, [ids])
         : [];
     const group = (rows) => {
         const by = new Map();

@@ -149,6 +149,29 @@ describe('answers match the database exactly', () => {
     });
 });
 
+describe('rows that tie on created_at or display_order', () => {
+    it('come back in the same order from the snapshot and the database', async () => {
+        const when = '2026-12-01T00:00:00Z';
+        const tied = [];
+        for (const n of ['t1', 't2', 't3', 't4', 't5', 't6']) {
+            tied.push((await db.one(
+                `INSERT INTO products (name, slug, price, category, stock, created_at) VALUES ($1, $1, 5, 'tied', 1, $2) RETURNING id`, [n, when])).id);
+        }
+        for (const [i, url] of ['a', 'b', 'c', 'd'].entries()) {
+            await db.none(`INSERT INTO product_images (product_id, image_url, display_order) VALUES ($1, $2, 0)`, [tied[0], `https://img.test/${url}${i}.png`]);
+        }
+        await snap.refreshCatalogueSnapshot(db, 'test_ties');
+        const pub = await fromPublic('/api/products', 'category=tied');
+        const ref = await fromDb('/api/products', 'category=tied');
+        assert.equal(pub.source, 'snapshot');
+        assert.deepEqual(pub.body.map((p) => p.slug), ref.body.map((p) => p.slug));
+        assert.deepEqual(pub.body, ref.body);
+        const one = await fromPublic('/api/products/t1');
+        assert.deepEqual(one.body, (await fromDb('/api/products/t1')).body);
+        assert.deepEqual(one.body.product_images.map((i) => i.id), [...one.body.product_images.map((i) => i.id)].sort());
+    });
+});
+
 describe('what only the database can answer', () => {
     it('archived products are not in the snapshot: detail falls back and still finds them', async () => {
         const res = await fromPublic('/api/products/retired-thing');
