@@ -1,5 +1,6 @@
 import express from 'express';
 import db from '../config/database.js';
+import { loadSnapshot, sitemapProductsFromSnapshot } from '../services/catalogue.snapshot.js';
 import { festivalPrice, schedule } from '../services/festival.js';
 import { ACCESSORY_CATEGORY, ONLINE_SHIPPING_PAISE, PRINTER_CATEGORY } from '../services/order.service.js';
 
@@ -37,9 +38,14 @@ router.get('/sitemap.xml', async (req, res) => {
     try {
         // slug and image_url were never selected before, so every product was
         // listed under its raw id (a duplicate of its slug URL) with no image.
-        const products = await db.any(
-            'SELECT id, slug, name, image_url, updated_at FROM products WHERE is_archived = false ORDER BY updated_at DESC NULLS LAST'
-        );
+        // From the catalogue snapshot when there is one (crawlers fetch this every few hours
+        // and each read would otherwise wake the database); the same rows either way.
+        const snapshot = await loadSnapshot();
+        const products = snapshot
+            ? sitemapProductsFromSnapshot(snapshot)
+            : await db.any(
+                'SELECT id, slug, name, image_url, updated_at FROM products WHERE is_archived = false ORDER BY updated_at DESC NULLS LAST'
+            );
 
         const baseUrl = (process.env.FRONTEND_URL || 'http://localhost:8080').replace(/\/$/, '');
         const newest = products[0]?.updated_at ? new Date(products[0].updated_at).toISOString() : null;

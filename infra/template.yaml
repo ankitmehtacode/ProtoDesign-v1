@@ -468,6 +468,16 @@ Resources:
                 - s3:HeadObject
               Resource: !Sub '${StlBucket.Arn}/quotes/models/*'
         - Statement:
+            # The shared catalogue snapshot (backend/src/services/catalogue.snapshot.js):
+            # one object under one prefix. Read by every public catalogue request,
+            # rewritten when a product or review changes.
+            - Sid: CatalogueSnapshotOnly
+              Effect: Allow
+              Action:
+                - s3:GetObject
+                - s3:PutObject
+              Resource: !Sub '${StlBucket.Arn}/snapshots/*'
+        - Statement:
             # The WhatsApp worker runs as an async invoke of this same function,
             # so a webhook can answer Meta at once and do the slow work (media
             # download, Graph API calls) in a separate invocation. Built from the
@@ -519,6 +529,7 @@ Resources:
           DATABASE_URL: !Ref DatabaseUrl
           PRICE_SYNC_AUTO_APPLY: !Ref PriceSyncAutoApply
           FOLLOW_MAX_AGE_MIN: !Ref PriceSyncMaxAgeMin
+          S3_STL_BUCKET: !Ref StlBucketName
           FIRECRAWL_API_KEY: !Ref FirecrawlApiKey
           VERCEL_DEPLOY_HOOK_URL: !Ref VercelDeployHookUrl
           FRONTEND_URL: !Ref FrontendUrl
@@ -534,6 +545,13 @@ Resources:
                 - logs:CreateLogStream
                 - logs:PutLogEvents
               Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${FunctionName}-price-sync:*'
+        - Statement:
+            # Rewrites the catalogue snapshot after every run (write only: it never reads it).
+            - Sid: WriteCatalogueSnapshotOnly
+              Effect: Allow
+              Action:
+                - s3:PutObject
+              Resource: !Sub '${StlBucket.Arn}/snapshots/*'
 
   ApiFunctionLogGroup:
     Type: AWS::Logs::LogGroup

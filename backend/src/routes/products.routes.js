@@ -7,13 +7,10 @@ import authMiddleware from '../middleware/auth.js';
 import isAdmin from '../middleware/isAdmin.js';
 import { requestSiteRebuild } from '../services/site.rebuild.js';
 import { activeSale, festivalPrice } from '../services/festival.js';
-
-// True when the reviewer has a delivered or completed order containing the
-// product. Computed on read, so it stays correct as order statuses change.
-const VERIFIED_PURCHASE_SQL = `EXISTS (
-    SELECT 1 FROM orders o JOIN order_items oi ON oi.order_id = o.id
-     WHERE o.user_id = r.user_id AND oi.product_id = r.product_id
-       AND o.status IN ('delivered', 'completed'))`;
+import { VERIFIED_PURCHASE_SQL } from '../services/review.sql.js';
+import {
+    listFromSnapshot, loadSnapshot, productFromSnapshot, rebuildAfterFallback, refreshCatalogueSnapshot, reviewsFromSnapshot,
+} from '../services/catalogue.snapshot.js';
 
 // Recomputes the denormalised rating summary on products after any change to
 // its reviews. Call inside a transaction that holds the product row lock, so
@@ -167,8 +164,24 @@ router.post('/bulk', authMiddleware, isAdmin, upload.single('file'), async (req,
 // PUBLIC ROUTES
 // ==========================================
 
+// Public catalogue reads come from the shared S3 snapshot (services/catalogue.snapshot.js)
+// so that browsing does not wake the database. Anything it cannot answer exactly, and any
+// request carrying a login (the admin panel, customers), reads the database as before.
+// X-Catalogue-Source says which one answered.
+async function catalogueSnapshotFor(req) {
+    if (req.headers.authorization) return null;
+    return loadSnapshot();
+}
+
 router.get('/', async (req, res) => {
     try {
+        const snapshot = await catalogueSnapshotFor(req);
+        const fromSnapshot = snapshot && listFromSnapshot(snapshot, req.query);
+        if (fromSnapshot) {
+            res.set('X-Catalogue-Source', 'snapshot');
+            return res.json(fromSnapshot.map((p) => festivalPrice(p)));
+        }
+        res.set('X-Catalogue-Source', 'database');
         const { category, sub_category, search, show_archived } = req.query;
         let query = 'SELECT * FROM products WHERE 1=1';
         let params = [];
@@ -209,6 +222,9 @@ router.get('/', async (req, res) => {
             }
         }
 
+        // The snapshot was unusable (never written, expired): write one for the next visitor.
+        // Before answering, not after: under Lambda the invocation can end with the response.
+        if (!req.headers.authorization && !snapshot) await rebuildAfterFallback(db, 'read_fallback');
         res.json(products.map((p) => festivalPrice(p)));
     } catch (error) {
         res.status(500).json({ error: error.message });
@@ -218,6 +234,13 @@ router.get('/', async (req, res) => {
 router.get('/:id', async (req, res) => {
     try {
         const param = req.params.id;
+        const snapshot = await catalogueSnapshotFor(req);
+        const cached = snapshot && productFromSnapshot(snapshot, param);
+        if (cached) {
+            res.set('X-Catalogue-Source', 'snapshot');
+            return res.json(festivalPrice(cached));
+        }
+        res.set('X-Catalogue-Source', 'database');
         
         // ✅ 160 IQ ROUTING: Determine if param is UUID or Slug to prevent DB casting crashes
         const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -241,6 +264,7 @@ router.get('/:id', async (req, res) => {
         `, [product.id]);
         product.reviews = reviews;
 
+        if (!req.headers.authorization && !snapshot) await rebuildAfterFallback(db, 'read_fallback');
         res.json(festivalPrice(product));
     } catch (error) {
         console.error("Fetch Product Error:", error);
@@ -309,6 +333,7 @@ router.post('/:id/reviews', authMiddleware, async (req, res) => {
             return res.status(409).json({ error: 'You have already reviewed this product' });
         }
 
+        await refreshCatalogueSnapshot(db, 'review_posted');
         res.json({ success: true });
     } catch (error) {
         console.error("Post Review Error:", error);
@@ -338,6 +363,7 @@ router.delete('/:id/reviews/:reviewId', authMiddleware, isAdmin, async (req, res
         });
 
         if (!deleted) return res.status(404).json({ error: 'Review not found' });
+        await refreshCatalogueSnapshot(db, 'review_deleted');
         console.log(JSON.stringify({ event: 'review_deleted', reviewId, adminId: req.userId }));
         res.json({ success: true });
     } catch (error) {
@@ -349,6 +375,13 @@ router.delete('/:id/reviews/:reviewId', authMiddleware, isAdmin, async (req, res
 router.get('/:id/reviews', async (req, res) => {
     try {
         const param = req.params.id;
+        const snapshot = await catalogueSnapshotFor(req);
+        const cachedReviews = snapshot && reviewsFromSnapshot(snapshot, param);
+        if (cachedReviews) {
+            res.set('X-Catalogue-Source', 'snapshot');
+            return res.json(cachedReviews);
+        }
+        res.set('X-Catalogue-Source', 'database');
 
         // Use the same UUID check to prevent Postgres casting errors
         const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
