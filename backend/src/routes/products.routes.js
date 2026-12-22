@@ -198,7 +198,7 @@ router.get('/', async (req, res) => {
             params.push(`%${search}%`);
             paramCount++;
         }
-        query += ' ORDER BY created_at DESC';
+        query += ' ORDER BY created_at DESC, id';
 
         const products = await db.any(query, params);
 
@@ -209,7 +209,7 @@ router.get('/', async (req, res) => {
         if (products.length > 0) {
             const productIds = products.map(p => p.id);
             const allImages = await db.any(
-                'SELECT * FROM product_images WHERE product_id IN ($1:csv) ORDER BY product_id, display_order ASC',
+                'SELECT * FROM product_images WHERE product_id IN ($1:csv) ORDER BY product_id, display_order ASC, id',
                 [productIds]
             );
             const imagesByProduct = new Map();
@@ -254,13 +254,13 @@ router.get('/:id', async (req, res) => {
         
         if (!product) return res.status(404).json({ error: 'Product not found' });
 
-        const images = await db.any('SELECT * FROM product_images WHERE product_id = $1 ORDER BY display_order ASC', [product.id]);
+        const images = await db.any('SELECT * FROM product_images WHERE product_id = $1 ORDER BY display_order ASC, id', [product.id]);
         product.product_images = images;
 
         const reviews = await db.any(`
             SELECT r.*, COALESCE(u.full_name, 'Anonymous') as user, ${VERIFIED_PURCHASE_SQL} AS verified_purchase
             FROM reviews r LEFT JOIN users u ON r.user_id = u.id
-            WHERE r.product_id = $1 ORDER BY r.created_at DESC
+            WHERE r.product_id = $1 ORDER BY r.created_at DESC, r.id
         `, [product.id]);
         product.reviews = reviews;
 
@@ -398,7 +398,7 @@ router.get('/:id/reviews', async (req, res) => {
         const reviews = await db.any(`
             SELECT r.*, COALESCE(u.full_name, 'Anonymous') as user, ${VERIFIED_PURCHASE_SQL} AS verified_purchase
             FROM reviews r LEFT JOIN users u ON r.user_id = u.id
-            WHERE r.product_id = $1 ORDER BY r.created_at DESC
+            WHERE r.product_id = $1 ORDER BY r.created_at DESC, r.id
         `, [product.id]);
 
         res.json(reviews);
