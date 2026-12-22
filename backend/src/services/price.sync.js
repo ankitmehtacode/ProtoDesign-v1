@@ -22,6 +22,7 @@
 
 import db from '../config/database.js';
 import { requestSiteRebuild } from './site.rebuild.js';
+import { refreshCatalogueSnapshot } from './catalogue.snapshot.js';
 import { fetchOffer, fetchWooBatch, SOURCES } from './pricing/sources.js';
 import { decide } from './pricing/engine.js';
 import { notifyAdmin } from './telegram.service.js';
@@ -382,7 +383,12 @@ export async function runPriceSync({
     } finally {
         // Prerendered pages and the Merchant Center feed must agree with the new prices.
         if (appliedSlugs.length > 0) {
+            // Also rewrites the catalogue snapshot (site.rebuild.js).
             await requestSiteRebuild('price_sync', { fetchImpl, paths: appliedSlugs.map((s) => `/product/${s}`) });
+        } else {
+            // Nothing changed, but the snapshot must never be older than the sync interval:
+            // this run keeps it current for the next several hours.
+            await refreshCatalogueSnapshot(db, 'price_sync_tick');
         }
     }
 }

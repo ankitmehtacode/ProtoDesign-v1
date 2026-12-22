@@ -167,3 +167,5 @@ a printer from sale; an admin is told after two failed reads in a row (12 h).
 To go back after upgrading Neon: `PriceSyncCadence='rate(15 minutes)'`,
 `ProductAlertsCadence='rate(1 hour)'`, `LeadScoringCadence='rate(1 hour)'`,
 `PriceSyncMaxAgeMin='45'` (a parameter-only deploy).
+
+Visitor reads of the catalogue are served from a shared S3 snapshot for the same reason: see `docs/catalogue-snapshot.md`.

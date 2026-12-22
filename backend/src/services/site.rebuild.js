@@ -9,6 +9,8 @@
  * (Bing, which ChatGPT search uses, plus Yandex, Seznam and others), so they
  * are recrawled in minutes instead of days.
  *
+ * Also rewrites the catalogue snapshot first (catalogue.snapshot.js).
+ *
  * Never throws: a failed rebuild or announcement must not fail the caller.
  * Outcomes are logged as site_rebuild_* and indexnow_* events with a reason.
  */
@@ -33,7 +35,24 @@ const log = (event, fields) => console.log(JSON.stringify({ event, ...fields }))
  * @param {{ fetchImpl?: typeof fetch, paths?: string[] }} [opts]  paths: changed pages, e.g. '/product/desk-hook-ab12'
  */
 export async function requestSiteRebuild(reason, { fetchImpl = globalThis.fetch, paths = [] } = {}) {
+    // The storefront reads the catalogue snapshot, and so does the build that prerenders it:
+    // publish the change there first, or both would show the old data.
+    await publishCatalogue(reason);
     await Promise.all([rebuild(reason, fetchImpl), announce(reason, paths, fetchImpl)]);
+}
+
+// Loaded on demand: the snapshot needs the database, which this module otherwise never touches
+// (and which refuses to load without DATABASE_URL). Off when no bucket is configured.
+async function publishCatalogue(reason) {
+    if (!process.env.S3_STL_BUCKET) return;
+    try {
+        const [{ default: db }, { refreshCatalogueSnapshot }] = await Promise.all([
+            import('../config/database.js'), import('./catalogue.snapshot.js'),
+        ]);
+        await refreshCatalogueSnapshot(db, reason);
+    } catch (err) {
+        log('catalogue_snapshot_failed', { reason, error: err.message });
+    }
 }
 
 async function rebuild(reason, fetchImpl) {
