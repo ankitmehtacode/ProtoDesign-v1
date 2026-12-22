@@ -4,7 +4,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, offerMarkup, offerExtra, MAX_AGE_MS, FOLLOW_MAX_AGE_MS } from '../src/services/pricing/engine.js';
+import { decide, offerMarkup, offerExtra, MAX_AGE_MS, FOLLOW_MAX_AGE_MS, followMaxAgeMs } from '../src/services/pricing/engine.js';
 
 const now = new Date('2026-12-01T10:00:00Z');
 const ago = (ms) => new Date(now.getTime() - ms);
@@ -286,5 +286,16 @@ describe('offer printers (follow + offer)', () => {
         assert.ok(capped.flags.includes('clamped_to_max'));
         const out = go([W(38999, { inStock: false })]);
         assert.equal(out.action, 'out_of_stock');
+    });
+});
+
+describe('followMaxAgeMs', () => {
+    it('defaults to 45 minutes and reads the stack setting in minutes', () => {
+        assert.equal(followMaxAgeMs(undefined), 45 * 60 * 1000);
+        assert.equal(followMaxAgeMs(''), 45 * 60 * 1000);
+        assert.equal(followMaxAgeMs('420'), 420 * 60 * 1000);
+    });
+    it('refuses a value that would silently change what counts as current', () => {
+        for (const bad of ['abc', '5', '0', '-30', '99999', 'NaN']) assert.throws(() => followMaxAgeMs(bad), /FOLLOW_MAX_AGE_MIN/);
     });
 });

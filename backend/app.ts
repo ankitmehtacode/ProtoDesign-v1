@@ -203,7 +203,7 @@ export const handler = async (event: any, context: any) => {
     if (event?.source === CATALOG_SYNC_EVENT_SOURCE) {
         return runCatalogSync({ remainingMs: () => context.getRemainingTimeInMillis() });
     }
-    // Every 15 minutes: read every trusted-seller listing and reprice printers (price.sync.js).
+    // On PriceSyncCadence (infra/template.yaml): read every trusted-seller listing and reprice printers (price.sync.js).
     if (event?.source === PRICE_SYNC_EVENT_SOURCE) {
         return runPriceSync({ remainingMs: () => context.getRemainingTimeInMillis() });
     }

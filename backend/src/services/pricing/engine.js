@@ -106,9 +106,21 @@ export function decide({ current, ourStock, rule, offers, pending, now }) {
     return result('wait', 'awaiting_confirmation');
 }
 
-// Three 15-minute checks: a seller's "in stock" older than this no longer
-// counts, so we never sell on stock nobody has confirmed recently.
-export const FOLLOW_MAX_AGE_MS = 45 * 60 * 1000;
+// A seller's "in stock" older than this no longer counts, so we never sell on stock
+// nobody has confirmed recently. Three 15-minute checks (45 min) when the sync runs every
+// 15 minutes; the stack raises it (FOLLOW_MAX_AGE_MIN, template.yaml PriceSyncMaxAgeMin)
+// to the cadence plus an hour when the sync runs less often, so ONE failed read does not
+// pull a printer from sale for the whole gap. A bad value stops the function at start-up
+// rather than quietly using another one.
+export function followMaxAgeMs(raw) {
+    if (raw === undefined || raw === '') return 45 * 60 * 1000;
+    const minutes = Number(raw);
+    if (!Number.isFinite(minutes) || minutes < 15 || minutes > 24 * 60) {
+        throw new Error(`FOLLOW_MAX_AGE_MIN must be 15 to 1440 minutes, got "${raw}"`);
+    }
+    return minutes * 60 * 1000;
+}
+export const FOLLOW_MAX_AGE_MS = followMaxAgeMs(process.env.FOLLOW_MAX_AGE_MIN);
 
 /**
  * 'follow': we resell what trusted sellers sell, at the cheapest in-stock
